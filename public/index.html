@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study Monitor</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div id="loginScreen" class="login-wrap">
+  <div class="login-card">
+    <h1>🎓 Study Monitor</h1>
+    <h3>ورود به سامانه</h3>
+    <input id="loginUsername" autocomplete="username" placeholder="نام کاربری">
+    <input id="loginPassword" type="password" autocomplete="current-password" placeholder="رمز عبور">
+    <button class="action" id="loginButton">ورود</button>
+    <p id="loginMessage" class="hint"></p>
+    <div class="notice">
+      ورود آزمایشی مدیر: <b>admin</b> / <b>123456</b><br>
+      این نسخه به سرور و PostgreSQL متصل است.
+    </div>
+  </div>
+</div>
+
+<!-- ===================== پنل مدیر ===================== -->
+<div id="managerApp" hidden>
+<header>
+  <span>🎓 Study Monitor | پنل مدیریت</span>
+  <div class="top-actions"><span id="currentUserLabel"></span><button class="secondary" id="logoutButton">خروج</button></div>
+</header>
+<div class="layout">
+<aside>
+  <h3>مدیریت سیستم</h3>
+  <nav>
+    <button class="nav-button selected" data-page="dashboard">🏠 داشبورد</button>
+    <button class="nav-button" data-page="classes">📚 مدیریت کلاس‌ها</button>
+    <button class="nav-button" data-page="students">👥 دانش‌آموزان</button>
+    <button class="nav-button" data-page="requests">📨 درخواست‌ها</button>
+    <button class="nav-button" data-page="live">📹 تصاویر زنده</button>
+    <button class="nav-button" data-page="audio">🎤 صدای زنده</button>
+  </nav>
+</aside>
+<main>
+<section id="dashboard" class="section active">
+  <h2>خوش آمدید مدیر عزیز</h2>
+  <div class="stats">
+    <div class="card">تعداد کلاس‌ها<div class="number" id="classCount">۰</div></div>
+    <div class="card">تعداد دانش‌آموزان<div class="number" id="studentCount">۰</div></div>
+    <div class="card">اتصال زنده<div class="number" id="liveCount">۰</div></div>
+  </div>
+  <div class="notice">انتقال تصویر و صدای زنده با WebRTC فعال است. هیچ تصویر یا صدایی ذخیره نمی‌شود.</div>
+</section>
+
+<section id="classes" class="section">
+  <h2>📚 مدیریت کلاس‌ها</h2>
+  <div class="card">
+    <h3>ساخت کلاس جدید</h3>
+    <input id="className" placeholder="نام کلاس">
+    <button class="action" id="createClass">ایجاد کلاس</button>
+  </div>
+  <div id="classEditor" class="card class-edit-card" hidden>
+    <h3 id="classEditorTitle">ویرایش کلاس</h3>
+    <input id="editClassName" placeholder="نام کلاس">
+    <div class="form-actions">
+      <button class="action" id="saveClassEdit">ذخیره تغییرات</button>
+      <button class="secondary" id="cancelClassEdit">انصراف</button>
+    </div>
+  </div>
+  <h3>فهرست کلاس‌ها</h3><div id="classList"></div>
+</section>
+
+<section id="students" class="section">
+  <h2>👥 مدیریت دانش‌آموزان</h2>
+  <div class="card">
+    <h3>ثبت دانش‌آموز جدید</h3>
+    <input id="studentName" placeholder="نام و نام خانوادگی">
+    <input id="newUsername" placeholder="نام کاربری ورود">
+    <input id="newPassword" type="password" placeholder="رمز عبور آزمایشی">
+    <select id="classSelect"><option value="">انتخاب کلاس</option></select>
+    <button class="action" id="createStudent">ثبت دانش‌آموز</button>
+  </div>
+  <div id="studentEditor" class="card edit-card" hidden>
+    <h3 id="studentEditorTitle">ویرایش دانش‌آموز</h3>
+    <div class="form-grid">
+      <input id="editStudentName" placeholder="نام و نام خانوادگی">
+      <input id="editStudentUsername" placeholder="نام کاربری">
+      <select id="editStudentClass"><option value="">انتخاب کلاس</option></select>
+    </div>
+    <div class="form-actions">
+      <button class="action" id="saveStudentEdit">ذخیره تغییرات</button>
+      <button class="secondary" id="cancelStudentEdit">انصراف</button>
+    </div>
+  </div>
+  <div id="passwordEditor" class="card edit-card" hidden>
+    <h3>تغییر رمز عبور دانش‌آموز</h3>
+    <p id="passwordStudentLabel" class="hint"></p>
+    <input id="editStudentPassword" type="password" autocomplete="new-password" placeholder="رمز عبور جدید">
+    <div class="form-actions">
+      <button class="action" id="saveStudentPassword">ثبت رمز جدید</button>
+      <button class="secondary" id="cancelPasswordEdit">انصراف</button>
+    </div>
+  </div>
+  <h3>فهرست دانش‌آموزان</h3>
+  <div class="student-tools">
+    <input id="studentSearch" placeholder="جست‌وجو بر اساس نام یا نام کاربری">
+    <select id="studentClassFilter"><option value="">همه کلاس‌ها</option></select>
+  </div>
+  <div id="studentResultCount" class="hint"></div>
+  <div id="studentList"></div>
+</section>
+
+<section id="requests" class="section">
+  <h2>📨 درخواست‌های فعال‌سازی</h2>
+  <div class="notice">
+    مدیر فقط می‌تواند درخواست بفرستد؛ فعال‌سازی دوربین یا میکروفون فقط با قبول دانش‌آموز انجام می‌شود.
+    هیچ تصویر یا صدایی ذخیره نمی‌شود.
+  </div>
+  <div class="card">
+    <h3>ارسال درخواست جدید</h3>
+    <select id="reqStudentSelect"><option value="">انتخاب دانش‌آموز</option></select>
+    <select id="reqTypeSelect">
+      <option value="camera">📷 فعال‌سازی دوربین</option>
+      <option value="microphone">🎤 فعال‌سازی میکروفون</option>
+      <option value="both">📷🎤 فعال‌سازی هر دو (دوربین و میکروفون)</option>
+    </select>
+    <button class="action" id="sendRequestButton">ارسال درخواست</button>
+  </div>
+  <h3>فهرست درخواست‌ها</h3>
+  <div id="requestList"></div>
+</section>
+
+<section id="live" class="section">
+  <h2>📹 تصاویر زنده دانش‌آموزان</h2>
+  <div class="notice">
+    تصاویر به‌صورت زنده و فقط با اجازه دانش‌آموز دریافت می‌شوند. هیچ تصویری ذخیره نمی‌شود.
+    مخفی کردن تصویر در این پنل، ارسال تصویر از دستگاه دانش‌آموز را متوقف نمی‌کند.
+  </div>
+  <div class="live-toolbar">
+    <label class="hint">انتخاب کلاس برای نظارت:</label>
+    <select id="liveClassFilter"><option value="">همه کلاس‌ها</option></select>
+    <button class="secondary" id="refreshLiveButton">به‌روزرسانی وضعیت</button>
+  </div>
+  <div class="videos" id="videos"></div>
+  <div class="pagination">
+    <button id="previousPage">صفحه قبل</button><span id="pageInfo">صفحه ۱</span><button id="nextPage">صفحه بعد</button>
+  </div>
+</section>
+
+<section id="audio" class="section">
+  <h2>🎤 صدای زنده دانش‌آموزان</h2>
+  <div class="notice">
+    صدای دانش‌آموزان به‌صورت زنده و فقط با اجازه آن‌ها دریافت می‌شود. هیچ صدایی ذخیره نمی‌شود.
+    می‌توانی چند دانش‌آموز را هم‌زمان بشنوی و صدای هر کدام را مستقل کنترل کنی.
+  </div>
+  <div id="audioList"></div>
+</section>
+</main>
+</div>
+</div>
+
+<!-- ===================== پنل دانش‌آموز ===================== -->
+<div id="studentApp" hidden>
+<header>
+  <span>🎓 Study Monitor | پنل دانش‌آموز</span>
+  <div class="top-actions"><span id="studentWelcome"></span><button class="secondary" id="studentLogoutButton">خروج</button></div>
+</header>
+<div class="status-bar">
+  <span class="status-pill off" id="statusCamera"><span class="dot"></span> دوربین: غیرفعال</span>
+  <span class="status-pill off" id="statusMic"><span class="dot"></span> میکروفون: غیرفعال</span>
+</div>
+<main>
+  <div class="card">
+    <h2>خوش آمدی!</h2>
+    <div class="account-grid">
+      <div class="account-row"><div class="label">نام</div><div class="value" id="studentAccountName">—</div></div>
+      <div class="account-row"><div class="label">نام کاربری</div><div class="value" id="studentAccountUsername">—</div></div>
+      <div class="account-row"><div class="label">کلاس</div><div class="value" id="studentClassLabel">—</div></div>
+      <div class="account-row"><div class="label">وضعیت مجوزها</div><div class="value" id="studentPermissionSummary">—</div></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>کنترل ارسال تصویر و صدا</h3>
+    <div class="notice">
+      فعال‌سازی فقط با تصمیم خودت و پس از قبول درخواست مدیر انجام می‌شود. مدیر نمی‌تواند مخفیانه دوربین یا میکروفون را روشن کند.
+      هیچ تصویر یا صدایی ذخیره نمی‌شود.
+    </div>
+    <div class="media-controls">
+      <div class="media-box">
+        <h4>📷 دوربین</h4>
+        <div class="state" id="cameraStateText">وضعیت: غیرفعال</div>
+        <div class="buttons">
+          <button class="btn-on" id="startCameraButton" disabled>شروع ارسال تصویر</button>
+          <button class="btn-off" id="stopCameraButton" disabled>توقف ارسال تصویر</button>
+        </div>
+        <div class="hint" id="cameraHelp">برای فعال‌سازی، ابتدا درخواست مدیر را قبول کن.</div>
+      </div>
+      <div class="media-box">
+        <h4>🎤 میکروفون</h4>
+        <div class="state" id="micStateText">وضعیت: غیرفعال</div>
+        <div class="buttons">
+          <button class="btn-on" id="startMicButton" disabled>شروع ارسال صدا</button>
+          <button class="btn-off" id="stopMicButton" disabled>توقف ارسال صدا</button>
+        </div>
+        <div class="hint" id="micHelp">برای فعال‌سازی، ابتدا درخواست میکروفون مدیر را قبول کن.</div>
+      </div>
+    </div>
+    <video id="localPreview" class="local-preview" autoplay muted playsinline hidden></video>
+  </div>
+  <div class="card">
+    <h3>📨 درخواست‌های مدیر</h3>
+    <div id="studentRequestList"></div>
+  </div>
+</main>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/app.js"></script>
+<script src="/student.js"></script>
+</body>
+</html>
