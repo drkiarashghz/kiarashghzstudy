@@ -1,4 +1,4 @@
-/* Study Monitor - app.js (مدیر + API + Socket.IO) */
+/* Study Monitor - app.js (مدیر + API + Socket.IO + Attendance) */
 const API_BASE = "/api";
 const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 
@@ -10,6 +10,8 @@ const State = {
   students: [],
   requests: [],
   mediaState: {},
+  timeSlots: [],
+  attendance: [],
   audioPrefs: JSON.parse(localStorage.getItem("sm_audio_prefs") || "{}"),
   currentPage: 0,
   pageSize: 16,
@@ -18,8 +20,7 @@ const State = {
   peerConnections: {},
   remoteStreams: {},
   audioElements: {},
-  socket: null,
-  pendingSignals: []
+  socket: null
 };
 
 const $ = id => document.getElementById(id);
@@ -38,7 +39,7 @@ async function api(path, method = "GET", body = null) {
   return data;
 }
 
-/* ===== Signaling از طریق Socket.IO ===== */
+/* ===== Socket ===== */
 function initSocket() {
   if (State.socket) return;
   State.socket = io();
@@ -49,18 +50,12 @@ function initSocket() {
     if (State.role !== "manager") return;
     await handleManagerSignal(payload);
   });
-  State.socket.on("request:new", async () => {
-    if (State.role === "manager") await loadRequests();
-  });
-  State.socket.on("request:update", async () => {
-    if (State.role === "manager") await loadRequests();
-  });
-  State.socket.on("media:update", async () => {
-    if (State.role === "manager") await loadMediaState();
-  });
+  State.socket.on("request:new", async () => { if (State.role === "manager") await loadRequests(); });
+  State.socket.on("request:update", async () => { if (State.role === "manager") await loadRequests(); });
+  State.socket.on("media:update", async () => { if (State.role === "manager") await loadMediaState(); });
 }
 
-/* ===== ورود ===== */
+/* ===== Login ===== */
 async function doLogin() {
   const username = $("loginUsername").value.trim();
   const password = $("loginPassword").value;
@@ -108,22 +103,14 @@ function logout() {
   $("loginMessage").textContent = "با موفقیت خارج شدید.";
 }
 
-/* ===== بارگذاری داده‌های مدیر ===== */
+/* ===== Data Loaders ===== */
 async function loadAllManagerData() {
-  await Promise.all([loadClasses(), loadStudents(), loadRequests(), loadMediaState()]);
+  await Promise.all([loadClasses(), loadStudents(), loadRequests(), loadMediaState(), loadTimeSlots(), loadAttendance()]);
   renderAllManager();
 }
-
-async function loadClasses() {
-  State.classes = await api("/classes");
-}
-async function loadStudents() {
-  State.students = await api("/students");
-}
-async function loadRequests() {
-  State.requests = await api("/requests");
-  renderRequests();
-}
+async function loadClasses() { State.classes = await api("/classes"); }
+async function loadStudents() { State.students = await api("/students"); }
+async function loadRequests() { State.requests = await api("/requests"); renderRequests(); }
 async function loadMediaState() {
   const rows = await api("/media-state");
   State.mediaState = {};
@@ -131,12 +118,17 @@ async function loadMediaState() {
   renderVideos();
   renderAudioList();
 }
+async function loadTimeSlots() {
+  State.timeSlots = await api("/time-slots");
+  renderTimeSlots();
+}
+async function loadAttendance() {
+  State.attendance = await api("/attendance");
+  renderAttendance();
+}
 
 function getMedia(studentId) {
-  return State.mediaState[studentId] || {
-    student_id: studentId, camera_allowed: false, microphone_allowed: false,
-    camera_live: false, mic_live: false
-  };
+  return State.mediaState[studentId] || { student_id: studentId, camera_allowed: false, microphone_allowed: false, camera_live: false, mic_live: false };
 }
 function getAudioPref(studentId) {
   if (!State.audioPrefs[studentId]) State.audioPrefs[studentId] = { muted: false, volume: 1 };
@@ -149,7 +141,7 @@ function setAudioPref(studentId, key, value) {
   syncManagerAudioElement(studentId);
 }
 
-/* ===== رندر کلاس‌ها ===== */
+/* ===== Classes ===== */
 function renderClasses() {
   renderClassList();
   const select = $("classSelect");
@@ -179,26 +171,15 @@ function renderClassList() {
                       <div class="class-meta">تعداد دانش‌آموزان: ${members.length}</div>`;
     const actions = document.createElement("div");
     actions.className = "class-actions";
-
     const editBtn = document.createElement("button");
-    editBtn.className = "secondary";
-    editBtn.textContent = "ویرایش نام";
+    editBtn.className = "secondary"; editBtn.textContent = "ویرایش نام";
     editBtn.addEventListener("click", () => openClassEditor(cls));
-
     const delBtn = document.createElement("button");
-    delBtn.className = "danger";
-    delBtn.textContent = "حذف کلاس";
+    delBtn.className = "danger"; delBtn.textContent = "حذف کلاس";
     delBtn.addEventListener("click", async () => {
-      if (members.length > 0) {
-        alert("این کلاس دانش‌آموز دارد و قابل حذف نیست.");
-        return;
-      }
+      if (members.length > 0) { alert("این کلاس دانش‌آموز دارد و قابل حذف نیست."); return; }
       if (!confirm("حذف کلاس «" + cls.name + "»؟")) return;
-      try {
-        await api("/classes/" + cls.id, "DELETE");
-        await loadClasses();
-        renderClasses();
-      } catch (e) { alert(e.message); }
+      try { await api("/classes/" + cls.id, "DELETE"); await loadClasses(); renderClasses(); } catch (e) { alert(e.message); }
     });
     actions.append(editBtn, delBtn);
     row.append(info, actions);
@@ -212,13 +193,9 @@ function openClassEditor(cls) {
   $("editClassName").value = cls.name;
   $("classEditor").hidden = false;
 }
-function closeClassEditor() {
-  State.editingClassId = null;
-  $("classEditor").hidden = true;
-  $("editClassName").value = "";
-}
+function closeClassEditor() { State.editingClassId = null; $("classEditor").hidden = true; $("editClassName").value = ""; }
 
-/* ===== رندر دانش‌آموزان ===== */
+/* ===== Students ===== */
 function renderStudents() {
   populateStudentClassControls();
   const list = $("studentList");
@@ -231,9 +208,7 @@ function renderStudents() {
     return mq && mc;
   });
   $("studentResultCount").textContent = `نمایش ${filtered.length} نفر از ${State.students.length} دانش‌آموز`;
-  if (!filtered.length) {
-    list.innerHTML = '<div class="empty">دانش‌آموزی یافت نشد.</div>';
-  }
+  if (!filtered.length) list.innerHTML = '<div class="empty">دانش‌آموزی یافت نشد.</div>';
   filtered.forEach(s => {
     const div = document.createElement("div");
     div.className = "item";
@@ -241,40 +216,27 @@ function renderStudents() {
     info.textContent = `${s.name} | نام کاربری: ${s.username} | کلاس: ${s.class_name || "بدون کلاس"}`;
     const actions = document.createElement("div");
     actions.className = "item-actions";
-
     const editBtn = document.createElement("button");
     editBtn.className = "secondary"; editBtn.textContent = "ویرایش";
     editBtn.addEventListener("click", () => openStudentEditor(s));
-
     const passBtn = document.createElement("button");
     passBtn.className = "secondary"; passBtn.textContent = "تغییر رمز";
     passBtn.addEventListener("click", () => openPasswordEditor(s));
-
     const camBtn = document.createElement("button");
     camBtn.className = "secondary"; camBtn.textContent = "📷 درخواست دوربین";
     camBtn.addEventListener("click", () => sendRequest(s.id, "camera"));
-
     const micBtn = document.createElement("button");
     micBtn.className = "secondary"; micBtn.textContent = "🎤 درخواست میکروفون";
     micBtn.addEventListener("click", () => sendRequest(s.id, "microphone"));
-
     const bothBtn = document.createElement("button");
     bothBtn.className = "secondary"; bothBtn.textContent = "📷🎤 درخواست هر دو";
     bothBtn.addEventListener("click", () => sendRequest(s.id, "both"));
-
     const delBtn = document.createElement("button");
     delBtn.className = "danger"; delBtn.textContent = "حذف";
     delBtn.addEventListener("click", async () => {
       if (!confirm("حذف دانش‌آموز «" + s.name + "»؟")) return;
-      try {
-        await api("/students/" + s.id, "DELETE");
-        await loadStudents();
-        renderStudents();
-        renderClassList();
-        updateStats();
-      } catch (e) { alert(e.message); }
+      try { await api("/students/" + s.id, "DELETE"); await loadStudents(); renderStudents(); renderClassList(); updateStats(); } catch (e) { alert(e.message); }
     });
-
     actions.append(editBtn, passBtn, camBtn, micBtn, bothBtn, delBtn);
     div.append(info, actions);
     list.appendChild(div);
@@ -289,10 +251,8 @@ function populateStudentClassControls() {
   editSel.innerHTML = '<option value="">انتخاب کلاس</option>';
   filterSel.innerHTML = '<option value="">همه کلاس‌ها</option>';
   State.classes.forEach(c => {
-    const o1 = document.createElement("option"); o1.value = c.id; o1.textContent = c.name;
-    editSel.appendChild(o1);
-    const o2 = document.createElement("option"); o2.value = c.id; o2.textContent = c.name;
-    filterSel.appendChild(o2);
+    const o1 = document.createElement("option"); o1.value = c.id; o1.textContent = c.name; editSel.appendChild(o1);
+    const o2 = document.createElement("option"); o2.value = c.id; o2.textContent = c.name; filterSel.appendChild(o2);
   });
   if (State.classes.some(c => String(c.id) === prevE)) editSel.value = prevE;
   if (State.classes.some(c => String(c.id) === prevF)) filterSel.value = prevF;
@@ -307,38 +267,20 @@ function openStudentEditor(s) {
   $("editStudentClass").value = s.class_id || "";
   $("studentEditor").hidden = false;
 }
-function closeStudentEditor() {
-  State.editingStudentId = null;
-  $("studentEditor").hidden = true;
-}
+function closeStudentEditor() { State.editingStudentId = null; $("studentEditor").hidden = true; }
 function openPasswordEditor(s) {
   State.passwordStudentId = s.id;
   $("passwordStudentLabel").textContent = "تغییر رمز برای: " + s.name;
   $("editStudentPassword").value = "";
   $("passwordEditor").hidden = false;
 }
-function closePasswordEditor() {
-  State.passwordStudentId = null;
-  $("passwordEditor").hidden = true;
-}
+function closePasswordEditor() { State.passwordStudentId = null; $("passwordEditor").hidden = true; }
 
-/* ===== رندر درخواست‌ها ===== */
-function typeLabel(t) {
-  if (t === "camera") return "دوربین";
-  if (t === "microphone") return "میکروفون";
-  return t;
-}
-function typeIcon(t) {
-  if (t === "camera") return "📷";
-  if (t === "microphone") return "🎤";
-  return "";
-}
-function statusLabel(s) {
-  if (s === "pending") return "در انتظار پاسخ";
-  if (s === "accepted") return "قبول شد";
-  if (s === "rejected") return "رد شد";
-  return s;
-}
+/* ===== Requests ===== */
+function typeLabel(t) { if (t === "camera") return "دوربین"; if (t === "microphone") return "میکروفون"; return t; }
+function typeIcon(t) { if (t === "camera") return "📷"; if (t === "microphone") return "🎤"; return ""; }
+function statusLabel(s) { if (s === "pending") return "در انتظار پاسخ"; if (s === "accepted") return "قبول شد"; if (s === "rejected") return "رد شد"; return s; }
+
 function renderRequests() {
   const reqStudentSel = $("reqStudentSelect");
   if (reqStudentSel) {
@@ -354,10 +296,7 @@ function renderRequests() {
   const list = $("requestList");
   if (!list) return;
   list.innerHTML = "";
-  if (!State.requests.length) {
-    list.innerHTML = '<div class="empty">هنوز درخواستی ارسال نشده است.</div>';
-    return;
-  }
+  if (!State.requests.length) { list.innerHTML = '<div class="empty">هنوز درخواستی ارسال نشده است.</div>'; return; }
   State.requests.forEach(req => {
     const item = document.createElement("div");
     item.className = "request-item";
@@ -377,10 +316,7 @@ function renderRequests() {
       const cancelBtn = document.createElement("button");
       cancelBtn.className = "danger"; cancelBtn.textContent = "لغو درخواست";
       cancelBtn.addEventListener("click", async () => {
-        try {
-          await api("/requests/" + req.id, "DELETE");
-          await loadRequests();
-        } catch (e) { alert(e.message); }
+        try { await api("/requests/" + req.id, "DELETE"); await loadRequests(); } catch (e) { alert(e.message); }
       });
       actions.appendChild(cancelBtn);
       item.appendChild(actions);
@@ -389,7 +325,6 @@ function renderRequests() {
   });
 }
 
-/* ===== ارسال درخواست ===== */
 async function sendRequest(studentId, type) {
   try {
     if (type === "both") {
@@ -403,22 +338,18 @@ async function sendRequest(studentId, type) {
   } catch (e) { alert(e.message); }
 }
 
-/* ===== WebRTC مدیر ===== */
+/* ===== WebRTC ===== */
 function createManagerPC(studentId) {
   const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
   pc.onicecandidate = e => {
-    if (e.candidate && State.socket) {
-      State.socket.emit("signal", { from: "manager", to: studentId, kind: "ice", candidate: e.candidate });
-    }
+    if (e.candidate && State.socket) State.socket.emit("signal", { from: "manager", to: studentId, kind: "ice", candidate: e.candidate });
   };
   pc.ontrack = e => {
     const stream = e.streams[0];
     if (!stream) return;
     if (State.remoteStreams[studentId]) {
       const existing = State.remoteStreams[studentId];
-      stream.getTracks().forEach(t => {
-        if (!existing.getTracks().some(x => x.kind === t.kind && x.id === t.id)) existing.addTrack(t);
-      });
+      stream.getTracks().forEach(t => { if (!existing.getTracks().some(x => x.kind === t.kind && x.id === t.id)) existing.addTrack(t); });
     } else {
       State.remoteStreams[studentId] = stream;
     }
@@ -432,9 +363,7 @@ function createManagerPC(studentId) {
 async function handleManagerSignal(msg) {
   const fromId = msg.from;
   if (msg.kind === "offer") {
-    if (State.peerConnections[fromId]) {
-      try { State.peerConnections[fromId].close(); } catch (e) {}
-    }
+    if (State.peerConnections[fromId]) { try { State.peerConnections[fromId].close(); } catch (e) {} }
     const pc = createManagerPC(fromId);
     State.peerConnections[fromId] = pc;
     try {
@@ -445,9 +374,7 @@ async function handleManagerSignal(msg) {
     } catch (e) { console.error("offer error", e); }
   } else if (msg.kind === "ice") {
     const pc = State.peerConnections[fromId];
-    if (pc) {
-      try { await pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
-    }
+    if (pc) { try { await pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {} }
   } else if (msg.kind === "bye") {
     if (State.peerConnections[fromId]) {
       try { State.peerConnections[fromId].close(); } catch (e) {}
@@ -471,9 +398,7 @@ function syncManagerAudioElement(studentId) {
   }
   if (!State.audioElements[studentId]) {
     const audio = document.createElement("audio");
-    audio.autoplay = true;
-    audio.playsInline = true;
-    audio.style.display = "none";
+    audio.autoplay = true; audio.playsInline = true; audio.style.display = "none";
     document.body.appendChild(audio);
     State.audioElements[studentId] = audio;
   }
@@ -485,9 +410,7 @@ function syncManagerAudioElement(studentId) {
 }
 
 function cleanupManagerPeers() {
-  Object.keys(State.peerConnections).forEach(id => {
-    try { State.peerConnections[id].close(); } catch (e) {}
-  });
+  Object.keys(State.peerConnections).forEach(id => { try { State.peerConnections[id].close(); } catch (e) {} });
   State.peerConnections = {};
   State.remoteStreams = {};
   Object.keys(State.audioElements).forEach(id => {
@@ -497,7 +420,7 @@ function cleanupManagerPeers() {
   State.audioElements = {};
 }
 
-/* ===== رندر تصاویر ===== */
+/* ===== Videos ===== */
 function getFilteredStudentsForLive() {
   let list = State.students.slice();
   if (State.liveClassFilter) list = list.filter(s => String(s.class_id) === State.liveClassFilter);
@@ -516,11 +439,7 @@ function renderVideos() {
     const student = pageStudents[i];
     const tile = document.createElement("div");
     tile.className = "student-tile";
-    if (!student) {
-      tile.innerHTML = '<div class="tile-empty">جایگاه خالی ' + (i + 1) + '</div>';
-      container.appendChild(tile);
-      continue;
-    }
+    if (!student) { tile.innerHTML = '<div class="tile-empty">جایگاه خالی ' + (i + 1) + '</div>'; container.appendChild(tile); continue; }
     const isHidden = State.hiddenTiles.has(student.id);
     const m = getMedia(student.id);
     if (isHidden) {
@@ -539,8 +458,7 @@ function renderVideos() {
       v.srcObject = stream;
       tile.appendChild(v);
       const label = document.createElement("div");
-      label.className = "tile-label";
-      label.textContent = student.name;
+      label.className = "tile-label"; label.textContent = student.name;
       tile.appendChild(label);
       const hideBtn = document.createElement("button");
       hideBtn.className = "tile-hide-btn"; hideBtn.textContent = "مخفی کردن";
@@ -548,8 +466,7 @@ function renderVideos() {
       tile.appendChild(hideBtn);
     } else {
       const label = document.createElement("div");
-      label.className = "tile-label";
-      label.textContent = student.name;
+      label.className = "tile-label"; label.textContent = student.name;
       tile.appendChild(label);
       const empty = document.createElement("div");
       empty.className = "tile-empty";
@@ -589,10 +506,7 @@ function renderAudioList() {
     const stream = State.remoteStreams[s.id];
     return m.mic_live || (stream && stream.getAudioTracks().length > 0);
   });
-  if (!live.length) {
-    container.innerHTML = '<div class="empty">در حال حاضر کسی در حال ارسال صدا نیست.</div>';
-    return;
-  }
+  if (!live.length) { container.innerHTML = '<div class="empty">در حال حاضر کسی در حال ارسال صدا نیست.</div>'; return; }
   live.forEach(s => {
     const row = document.createElement("div");
     row.className = "audio-row";
@@ -620,43 +534,91 @@ function updateStats() {
   const cc = $("classCount"), sc = $("studentCount"), lc = $("liveCount");
   if (cc) cc.textContent = State.classes.length;
   if (sc) sc.textContent = State.students.length;
-  if (lc) {
-    lc.textContent = State.students.filter(s => {
-      const m = getMedia(s.id);
-      return m.camera_live || m.mic_live;
-    }).length;
-  }
+  if (lc) lc.textContent = State.students.filter(s => { const m = getMedia(s.id); return m.camera_live || m.mic_live; }).length;
 }
 
-function renderAllManager() {
-  renderClasses();
-  renderStudents();
-  renderRequests();
-  populateLiveClassFilter();
-  renderVideos();
-  renderAudioList();
-  updateStats();
+/* ===== Attendance ===== */
+function renderTimeSlots() {
+  const list = $("slotList");
+  if (!list) return;
+  list.innerHTML = "";
+  if (!State.timeSlots.length) { list.innerHTML = '<div class="empty">هنوز بازه‌ای تعریف نشده است.</div>'; return; }
+  State.timeSlots.forEach(slot => {
+    const row = document.createElement("div");
+    row.className = "item";
+    const info = document.createElement("div");
+    info.className = "class-info";
+    info.innerHTML = `<div class="class-name">${escapeHtml(slot.title)} — ${escapeHtml(slot.class_name || "")}</div>
+      <div class="class-meta">${slot.start_time} تا ${slot.end_time} ${slot.repeat_daily ? "(روزانه)" : "(تاریخ: " + (slot.date || "-") + ")"} | تأخیر: ${slot.late_threshold} دقیقه | حداقل حضور: ${slot.min_presence_percent}%</div>`;
+    const actions = document.createElement("div");
+    actions.className = "class-actions";
+    const toggleBtn = document.createElement("button");
+    toggleBtn.className = "secondary";
+    toggleBtn.textContent = slot.active ? "غیرفعال کردن" : "فعال کردن";
+    toggleBtn.onclick = async () => {
+      try { await api("/time-slots/" + slot.id, "PUT", Object.assign({}, slot, { active: !slot.active })); await loadTimeSlots(); } catch (e) { alert(e.message); }
+    };
+    const delBtn = document.createElement("button");
+    delBtn.className = "danger"; delBtn.textContent = "حذف";
+    delBtn.onclick = async () => {
+      if (!confirm("حذف بازه «" + slot.title + "»؟")) return;
+      try { await api("/time-slots/" + slot.id, "DELETE"); await loadTimeSlots(); } catch (e) { alert(e.message); }
+    };
+    actions.append(toggleBtn, delBtn);
+    row.append(info, actions);
+    list.appendChild(row);
+  });
 }
 
+function renderAttendance() {
+  const list = $("reportList");
+  if (!list) return;
+  list.innerHTML = "";
+  if (!State.attendance.length) { list.innerHTML = '<div class="empty">هنوز حضور و غیابی ثبت نشده است.</div>'; return; }
+  State.attendance.forEach(a => {
+    const row = document.createElement("div");
+    row.className = "item";
+    const info = document.createElement("span");
+    info.textContent = `${a.student_name || ""} | ${a.slot_title || ""} | تاریخ: ${a.date} | وضعیت: ${a.status}`;
+    row.appendChild(info);
+    list.appendChild(row);
+  });
+}
+
+/* ===== Helpers ===== */
 function populateLiveClassFilter() {
   const sel = $("liveClassFilter");
   if (!sel) return;
   const prev = sel.value;
   sel.innerHTML = '<option value="">همه کلاس‌ها</option>';
   State.classes.forEach(c => {
-    const o = document.createElement("option"); o.value = c.id; o.textContent = c.name;
-    sel.appendChild(o);
+    const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.appendChild(o);
   });
   if (State.classes.some(c => String(c.id) === prev)) sel.value = prev;
 }
 
-function escapeHtml(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[c]));
+function populateSlotClassSelect() {
+  const sel = $("slotClassSelect");
+  const rep = $("reportClassSelect");
+  if (sel) {
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">انتخاب کلاس</option>';
+    State.classes.forEach(c => { const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.appendChild(o); });
+    if (State.classes.some(c => String(c.id) === prev)) sel.value = prev;
+  }
+  if (rep) {
+    const prev = rep.value;
+    rep.innerHTML = '<option value="">انتخاب کلاس</option>';
+    State.classes.forEach(c => { const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; rep.appendChild(o); });
+    if (State.classes.some(c => String(c.id) === prev)) rep.value = prev;
+  }
 }
 
-/* ===== راه‌اندازی پنل مدیر ===== */
+function escapeHtml(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+/* ===== Init Manager Events ===== */
 function initManagerEvents() {
   if (window.__managerEventsBound) return;
   window.__managerEventsBound = true;
@@ -674,69 +636,33 @@ function initManagerEvents() {
   $("createClass").addEventListener("click", async () => {
     const name = $("className").value.trim();
     if (!name) return alert("نام کلاس را وارد کنید.");
-    try {
-      await api("/classes", "POST", { name });
-      $("className").value = "";
-      await loadClasses();
-      renderClasses();
-    } catch (e) { alert(e.message); }
+    try { await api("/classes", "POST", { name }); $("className").value = ""; await loadClasses(); renderClasses(); } catch (e) { alert(e.message); }
   });
 
   $("saveClassEdit").addEventListener("click", async () => {
     if (!State.editingClassId) return;
     const name = $("editClassName").value.trim();
-    try {
-      await api("/classes/" + State.editingClassId, "PUT", { name });
-      await loadClasses();
-      await loadStudents();
-      closeClassEditor();
-      renderAllManager();
-    } catch (e) { alert(e.message); }
+    try { await api("/classes/" + State.editingClassId, "PUT", { name }); await loadClasses(); await loadStudents(); closeClassEditor(); renderAllManager(); } catch (e) { alert(e.message); }
   });
   $("cancelClassEdit").addEventListener("click", closeClassEditor);
 
   $("createStudent").addEventListener("click", async () => {
-    const payload = {
-      name: $("studentName").value.trim(),
-      username: $("newUsername").value.trim(),
-      password: $("newPassword").value,
-      class_id: $("classSelect").value
-    };
+    const payload = { name: $("studentName").value.trim(), username: $("newUsername").value.trim(), password: $("newPassword").value, class_id: $("classSelect").value };
     if (!payload.name || !payload.username || !payload.password || !payload.class_id) return alert("تمام فیلدها لازم است.");
-    try {
-      await api("/students", "POST", payload);
-      $("studentName").value = ""; $("newUsername").value = ""; $("newPassword").value = "";
-      await loadStudents();
-      renderStudents();
-      renderClassList();
-    } catch (e) { alert(e.message); }
+    try { await api("/students", "POST", payload); $("studentName").value = ""; $("newUsername").value = ""; $("newPassword").value = ""; await loadStudents(); renderStudents(); renderClassList(); } catch (e) { alert(e.message); }
   });
 
   $("saveStudentEdit").addEventListener("click", async () => {
     if (!State.editingStudentId) return;
-    const payload = {
-      name: $("editStudentName").value.trim(),
-      username: $("editStudentUsername").value.trim(),
-      class_id: $("editStudentClass").value
-    };
-    try {
-      await api("/students/" + State.editingStudentId, "PUT", payload);
-      await loadStudents();
-      closeStudentEditor();
-      renderStudents();
-      renderClassList();
-    } catch (e) { alert(e.message); }
+    const payload = { name: $("editStudentName").value.trim(), username: $("editStudentUsername").value.trim(), class_id: $("editStudentClass").value };
+    try { await api("/students/" + State.editingStudentId, "PUT", payload); await loadStudents(); closeStudentEditor(); renderStudents(); renderClassList(); } catch (e) { alert(e.message); }
   });
   $("cancelStudentEdit").addEventListener("click", closeStudentEditor);
 
   $("saveStudentPassword").addEventListener("click", async () => {
     if (!State.passwordStudentId) return;
     const password = $("editStudentPassword").value;
-    try {
-      await api("/students/" + State.passwordStudentId + "/password", "PUT", { password });
-      closePasswordEditor();
-      alert("رمز تغییر کرد.");
-    } catch (e) { alert(e.message); }
+    try { await api("/students/" + State.passwordStudentId + "/password", "PUT", { password }); closePasswordEditor(); alert("رمز تغییر کرد."); } catch (e) { alert(e.message); }
   });
   $("cancelPasswordEdit").addEventListener("click", closePasswordEditor);
 
@@ -749,26 +675,65 @@ function initManagerEvents() {
     await sendRequest(sid, type);
   });
 
-  $("liveClassFilter").addEventListener("change", function () {
-    State.liveClassFilter = this.value;
-    State.currentPage = 0;
-    renderVideos();
-  });
+  $("liveClassFilter").addEventListener("change", function () { State.liveClassFilter = this.value; State.currentPage = 0; renderVideos(); });
   $("refreshLiveButton").addEventListener("click", loadMediaState);
 
-  $("previousPage").addEventListener("click", () => {
-    if (State.currentPage > 0) { State.currentPage--; renderVideos(); }
+  $("previousPage").addEventListener("click", () => { if (State.currentPage > 0) { State.currentPage--; renderVideos(); } });
+  $("nextPage").addEventListener("click", () => { const list = getFilteredStudentsForLive(); const total = Math.max(1, Math.ceil(list.length / State.pageSize)); if (State.currentPage < total - 1) { State.currentPage++; renderVideos(); } });
+
+  $("createSlot").addEventListener("click", async () => {
+    const payload = {
+      class_id: $("slotClassSelect").value,
+      title: $("slotTitle").value.trim(),
+      start_time: $("slotStart").value,
+      end_time: $("slotEnd").value,
+      date: $("slotDate").value || null,
+      repeat_daily: $("slotRepeatDaily").checked,
+      late_threshold: parseInt($("slotLateThreshold").value) || 10,
+      min_presence_percent: parseInt($("slotMinPresence").value) || 70
+    };
+    if (!payload.class_id || !payload.title || !payload.start_time || !payload.end_time) return alert("همه فیلدها لازم است.");
+    try { await api("/time-slots", "POST", payload); $("slotTitle").value = ""; $("slotStart").value = ""; $("slotEnd").value = ""; $("slotDate").value = ""; await loadTimeSlots(); } catch (e) { alert(e.message); }
   });
-  $("nextPage").addEventListener("click", () => {
-    const list = getFilteredStudentsForLive();
-    const total = Math.max(1, Math.ceil(list.length / State.pageSize));
-    if (State.currentPage < total - 1) { State.currentPage++; renderVideos(); }
+
+  $("loadReport").addEventListener("click", async () => {
+    const classId = $("reportClassSelect").value;
+    if (!classId) return alert("کلاس را انتخاب کنید.");
+    try {
+      const rows = await api("/attendance/report/" + classId);
+      const list = $("reportList");
+      list.innerHTML = "";
+      if (!rows.length) { list.innerHTML = '<div class="empty">گزارشی موجود نیست.</div>'; return; }
+      rows.forEach(r => {
+        const div = document.createElement("div");
+        div.className = "item";
+        const total = parseInt(r.total_sessions) || 0;
+        const present = parseInt(r.present_count) || 0;
+        const late = parseInt(r.late_count) || 0;
+        const absent = parseInt(r.absent_count) || 0;
+        const percent = total ? Math.round(((present + late) / total) * 100) : 0;
+        div.textContent = `${r.student_name} | جلسات: ${total} | حاضر: ${present} | تأخیر: ${late} | غایب: ${absent} | درصد حضور: ${percent}%`;
+        list.appendChild(div);
+      });
+    } catch (e) { alert(e.message); }
   });
 
   $("logoutButton").addEventListener("click", logout);
 }
 
-/* ===== راه‌اندازی اولیه ===== */
+function renderAllManager() {
+  renderClasses();
+  renderStudents();
+  renderRequests();
+  populateLiveClassFilter();
+  populateSlotClassSelect();
+  renderVideos();
+  renderAudioList();
+  renderTimeSlots();
+  renderAttendance();
+  updateStats();
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   initManagerEvents();
   if (State.token && State.role === "manager") {
@@ -776,12 +741,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     $("managerApp").hidden = false;
     $("currentUserLabel").textContent = "مدیر";
     initSocket();
-    try {
-      await loadAllManagerData();
-    } catch (e) {
-      console.error(e);
-      logout();
-    }
+    try { await loadAllManagerData(); } catch (e) { console.error(e); logout(); }
   }
   $("loginButton").addEventListener("click", doLogin);
   $("loginPassword").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); });

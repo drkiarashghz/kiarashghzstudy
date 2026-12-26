@@ -1,10 +1,14 @@
-/* Study Monitor - student.js (پنل دانش‌آموز + WebRTC + Socket.IO) */
+/* Study Monitor - student.js (پنل دانش‌آموز + WebRTC + Attendance + Face Detection) */
 let activeStudent = null;
 let localVideoStream = null;
 let localAudioStream = null;
 let studentPC = null;
 let studentPCStudentId = null;
 let studentSocket = null;
+let heartbeatTimer = null;
+let faceDetectionTimer = null;
+let faceModelsLoaded = false;
+let lastHeartbeatSent = 0;
 
 const $s = id => document.getElementById(id);
 
@@ -27,11 +31,8 @@ function initStudentSocket() {
   studentSocket.on("connect", () => studentSocket.emit("join", "student"));
   studentSocket.on("signal", async (msg) => {
     if (!studentPC) return;
-    if (msg.kind === "answer") {
-      try { await studentPC.setRemoteDescription(new RTCSessionDescription(msg.sdp)); } catch (e) {}
-    } else if (msg.kind === "ice") {
-      try { await studentPC.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
-    }
+    if (msg.kind === "answer") { try { await studentPC.setRemoteDescription(new RTCSessionDescription(msg.sdp)); } catch (e) {} }
+    else if (msg.kind === "ice") { try { await studentPC.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {} }
   });
   studentSocket.on("request:new", () => loadStudentData());
   studentSocket.on("request:update", () => loadStudentData());
@@ -41,22 +42,22 @@ function initStudentSocket() {
 async function loadStudentData() {
   if (!State.student) return;
   try {
-    const [classes, requests, mediaRows] = await Promise.all([
+    const [classes, requests, mediaRows, slots, attendanceRows] = await Promise.all([
       apiS("/classes"),
       apiS("/requests"),
-      apiS("/media-state")
+      apiS("/media-state"),
+      apiS("/time-slots"),
+      apiS("/attendance")
     ]);
     const cls = classes.find(c => c.id === State.student.class_id);
     State.studentClass = cls ? cls.name : "بدون کلاس";
     State.studentRequests = requests.filter(r => r.student_id === State.student.id);
-    const myMedia = mediaRows.find(m => m.student_id === State.student.id) || {
-      camera_allowed: false, microphone_allowed: false, camera_live: false, mic_live: false
-    };
+    const myMedia = mediaRows.find(m => m.student_id === State.student.id) || { camera_allowed: false, microphone_allowed: false, camera_live: false, mic_live: false };
     State.myMedia = myMedia;
+    State.mySlots = slots;
+    State.myAttendance = attendanceRows;
     renderStudentPanel();
-  } catch (e) {
-    console.error(e);
-  }
+  } catch (e) { console.error(e); }
 }
 
 function renderStudentPanel() {
@@ -82,27 +83,21 @@ function renderStudentPanel() {
 
   $s("startCameraButton").disabled = !m.camera_allowed || m.camera_live;
   $s("stopCameraButton").disabled = !m.camera_live;
-  $s("cameraHelp").textContent = m.camera_allowed
-    ? (m.camera_live ? "دوربین در حال ارسال زنده است." : "می‌توانی ارسال تصویر را شروع کنی.")
-    : "برای فعال‌سازی، ابتدا درخواست دوربین مدیر را قبول کن.";
+  $s("cameraHelp").textContent = m.camera_allowed ? (m.camera_live ? "دوربین در حال ارسال زنده است." : "می‌توانی ارسال تصویر را شروع کنی.") : "برای فعال‌سازی، ابتدا درخواست دوربین مدیر را قبول کن.";
 
   $s("startMicButton").disabled = !m.microphone_allowed || m.mic_live;
   $s("stopMicButton").disabled = !m.mic_live;
-  $s("micHelp").textContent = m.microphone_allowed
-    ? (m.mic_live ? "میکروفون در حال ارسال زنده است." : "می‌توانی ارسال صدا را شروع کنی.")
-    : "برای فعال‌سازی، ابتدا درخواست میکروفون مدیر را قبول کن.";
+  $s("micHelp").textContent = m.microphone_allowed ? (m.mic_live ? "میکروفون در حال ارسال زنده است." : "می‌توانی ارسال صدا را شروع کنی.") : "برای فعال‌سازی، ابتدا درخواست میکروفون مدیر را قبول کن.";
 
   renderStudentRequests();
+  renderStudentAttendance();
 }
 
 function renderStudentRequests() {
   const list = $s("studentRequestList");
   list.innerHTML = "";
   const my = State.studentRequests || [];
-  if (!my.length) {
-    list.innerHTML = '<div class="empty">درخواستی از طرف مدیر وجود ندارد.</div>';
-    return;
-  }
+  if (!my.length) { list.innerHTML = '<div class="empty">درخواستی از طرف مدیر وجود ندارد.</div>'; return; }
   my.forEach(req => {
     const item = document.createElement("div");
     item.className = "request-item";
@@ -121,16 +116,10 @@ function renderStudentRequests() {
       actions.className = "request-actions";
       const accept = document.createElement("button");
       accept.className = "btn-on"; accept.textContent = "قبول";
-      accept.onclick = async () => {
-        try { await apiS("/requests/" + req.id, "PUT", { status: "accepted" }); await loadStudentData(); }
-        catch (e) { alert(e.message); }
-      };
+      accept.onclick = async () => { try { await apiS("/requests/" + req.id, "PUT", { status: "accepted" }); await loadStudentData(); } catch (e) { alert(e.message); } };
       const reject = document.createElement("button");
       reject.className = "btn-off"; reject.textContent = "رد";
-      reject.onclick = async () => {
-        try { await apiS("/requests/" + req.id, "PUT", { status: "rejected" }); await loadStudentData(); }
-        catch (e) { alert(e.message); }
-      };
+      reject.onclick = async () => { try { await apiS("/requests/" + req.id, "PUT", { status: "rejected" }); await loadStudentData(); } catch (e) { alert(e.message); } };
       actions.append(accept, reject);
       item.appendChild(actions);
     }
@@ -138,22 +127,31 @@ function renderStudentRequests() {
   });
 }
 
+function renderStudentAttendance() {
+  const list = $s("studentAttendanceList");
+  if (!list) return;
+  list.innerHTML = "";
+  const my = State.myAttendance || [];
+  if (!my.length) { list.innerHTML = '<div class="empty">هنوز حضور و غیابی ثبت نشده است.</div>'; return; }
+  my.forEach(a => {
+    const item = document.createElement("div");
+    item.className = "request-item";
+    item.textContent = `${a.slot_title || ""} | تاریخ: ${a.date} | وضعیت: ${a.status}`;
+    list.appendChild(item);
+  });
+}
+
+/* ===== WebRTC Student ===== */
 function createStudentPC() {
   const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
   pc.onicecandidate = e => {
-    if (e.candidate && studentSocket) {
-      studentSocket.emit("signal", { from: State.student.id, to: "manager", kind: "ice", candidate: e.candidate });
-    }
+    if (e.candidate && studentSocket) studentSocket.emit("signal", { from: State.student.id, to: "manager", kind: "ice", candidate: e.candidate });
   };
   return pc;
 }
 
 async function restartStudentPC() {
-  if (studentPC) {
-    try { studentPC.close(); } catch (e) {}
-    studentPC = null;
-    studentPCStudentId = null;
-  }
+  if (studentPC) { try { studentPC.close(); } catch (e) {} studentPC = null; studentPCStudentId = null; }
   if (!localVideoStream && !localAudioStream) {
     if (studentSocket) studentSocket.emit("signal", { from: State.student.id, to: "manager", kind: "bye" });
     return;
@@ -167,10 +165,58 @@ async function restartStudentPC() {
   studentSocket.emit("signal", { from: State.student.id, to: "manager", kind: "offer", sdp: studentPC.localDescription });
 }
 
+/* ===== Face Detection ===== */
+async function loadFaceModels() {
+  if (faceModelsLoaded) return true;
+  if (typeof faceapi === "undefined") return false;
+  try {
+    const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model";
+    await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+    faceModelsLoaded = true;
+    return true;
+  } catch (e) { console.error("face model load error", e); return false; }
+}
+
+async function detectFace() {
+  if (!localVideoStream) return false;
+  const video = $s("localPreview");
+  if (!video || video.readyState < 2) return false;
+  try {
+    const detections = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions());
+    return !!detections;
+  } catch (e) { return false; }
+}
+
+/* ===== Heartbeat ===== */
+async function sendHeartbeat() {
+  if (!State.student) return;
+  const now = Date.now();
+  if (now - lastHeartbeatSent < 240000) return; // حداقل ۴ دقیقه فاصله
+  lastHeartbeatSent = now;
+  let faceOk = false;
+  if (localVideoStream) {
+    faceOk = await detectFace();
+  }
+  try {
+    await apiS("/attendance/heartbeat", "POST", { face_detected: faceOk });
+  } catch (e) { console.error("heartbeat error", e); }
+}
+
+function startHeartbeat() {
+  if (heartbeatTimer) return;
+  sendHeartbeat();
+  heartbeatTimer = setInterval(sendHeartbeat, 300000); // هر ۵ دقیقه
+}
+
+function stopHeartbeat() {
+  if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+}
+
 function initStudentPanel() {
   if (window.__studentEventsBound) return;
   window.__studentEventsBound = true;
   initStudentSocket();
+  loadFaceModels();
 
   $s("studentLogoutButton").addEventListener("click", logout);
 
@@ -182,14 +228,12 @@ function initStudentPanel() {
       await apiS("/media-state/" + State.student.id, "PUT", { camera_live: true, mic_live: !!localAudioStream });
       await restartStudentPC();
       await loadStudentData();
+      startHeartbeat();
     } catch (e) { alert("دسترسی به دوربین ممکن نشد: " + e.message); }
   });
 
   $s("stopCameraButton").addEventListener("click", async () => {
-    if (localVideoStream) {
-      localVideoStream.getTracks().forEach(t => t.stop());
-      localVideoStream = null;
-    }
+    if (localVideoStream) { localVideoStream.getTracks().forEach(t => t.stop()); localVideoStream = null; }
     $s("localPreview").srcObject = null;
     $s("localPreview").hidden = true;
     await apiS("/media-state/" + State.student.id, "PUT", { camera_live: false, mic_live: !!localAudioStream });
@@ -207,15 +251,12 @@ function initStudentPanel() {
   });
 
   $s("stopMicButton").addEventListener("click", async () => {
-    if (localAudioStream) {
-      localAudioStream.getTracks().forEach(t => t.stop());
-      localAudioStream = null;
-    }
+    if (localAudioStream) { localAudioStream.getTracks().forEach(t => t.stop()); localAudioStream = null; }
     await apiS("/media-state/" + State.student.id, "PUT", { camera_live: !!localVideoStream, mic_live: false });
     await restartStudentPC();
     await loadStudentData();
   });
 
   loadStudentData();
-  setInterval(loadStudentData, 4000);
+  setInterval(loadStudentData, 15000);
 }

@@ -17,7 +17,7 @@
     <button class="action" id="loginButton">ورود</button>
     <p id="loginMessage" class="hint"></p>
     <div class="notice">
-      خوش اومدی عزیزم، نایران نباش
+      خوش اومدی عزیزم، نگران نباش
     </div>
   </div>
 </div>
@@ -38,6 +38,7 @@
     <button class="nav-button" data-page="requests">📨 درخواست‌ها</button>
     <button class="nav-button" data-page="live">📹 تصاویر زنده</button>
     <button class="nav-button" data-page="audio">🎤 صدای زنده</button>
+    <button class="nav-button" data-page="attendance">📋 حضور و غیاب</button>
   </nav>
 </aside>
 <main>
@@ -154,6 +155,38 @@
   </div>
   <div id="audioList"></div>
 </section>
+
+<section id="attendance" class="section">
+  <h2>📋 حضور و غیاب</h2>
+  <div class="notice">
+    بازه‌های زمانی رو تعریف کن. دانش‌آموز تو هر بازه، اگه وارد سایت بشه و دوربینش باز باشه و چهره‌اش تشخیص داده بشه، حاضر ثبت می‌شه.
+    هیچ تصویری ذخیره نمی‌شود.
+  </div>
+  <div class="card">
+    <h3>ساخت بازه زمانی جدید</h3>
+    <div class="form-grid">
+      <select id="slotClassSelect"><option value="">انتخاب کلاس</option></select>
+      <input id="slotTitle" placeholder="عنوان (مثلاً ریاضی — جلسه ۳)">
+      <input id="slotStart" type="time" placeholder="ساعت شروع">
+      <input id="slotEnd" type="time" placeholder="ساعت پایان">
+      <input id="slotDate" type="date" placeholder="تاریخ (اختیاری)">
+      <label class="hint"><input id="slotRepeatDaily" type="checkbox" checked style="width:auto"> تکرار روزانه</label>
+      <input id="slotLateThreshold" type="number" value="10" min="0" placeholder="آستانه تأخیر (دقیقه)">
+      <input id="slotMinPresence" type="number" value="70" min="0" max="100" placeholder="حداقل حضور (درصد)">
+    </div>
+    <div class="form-actions">
+      <button class="action" id="createSlot">ایجاد بازه</button>
+    </div>
+  </div>
+  <h3>بازه‌های زمانی</h3>
+  <div id="slotList"></div>
+  <div class="card">
+    <h3>گزارش حضور و غیاب</h3>
+    <select id="reportClassSelect"><option value="">انتخاب کلاس</option></select>
+    <button class="action" id="loadReport">نمایش گزارش</button>
+    <div id="reportList"></div>
+  </div>
+</section>
 </main>
 </div>
 </div>
@@ -209,6 +242,10 @@
   <div class="card">
     <h3>📨 درخواست‌های مدیر</h3>
     <div id="studentRequestList"></div>
+  </div>
+  <div class="card">
+    <h3>📋 حضور و غیاب من</h3>
+    <div id="studentAttendanceList"></div>
   </div>
 </main>
 </div>
