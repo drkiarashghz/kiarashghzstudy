@@ -1,6 +1,6 @@
 *{box-sizing:border-box}
-body{margin:0;font-family:Tahoma,Arial;background:#f1f5f9 url('/bg.jpg') center/contain fixed no-repeat;color:#1e293b;position:relative}
-body::before{content:"";position:fixed;inset:0;background:rgba(255,255,255,.82);pointer-events:none;z-index:0}
+body{margin:0;font-family:Tahoma,Arial;background:#f1f5f9 url('/bg.jpg') center 15% / cover fixed no-repeat;color:#1e293b;position:relative}
+body::before{content:"";position:fixed;inset:0;background:rgba(255,255,255,.78);pointer-events:none;z-index:0}
 body > *{position:relative;z-index:1}
 button,input,select{font-family:Tahoma,Arial}
 header{background:#172554;color:#fff;padding:18px 22px;font-size:20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
