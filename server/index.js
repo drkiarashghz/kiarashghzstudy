@@ -195,6 +195,15 @@ app.put("/api/requests/:id", authMiddleware, async (req, res) => {
   }
 });
 
+app.delete("/api/requests/:id", authMiddleware, requireManager, async (req, res) => {
+  try {
+    await db.query("DELETE FROM requests WHERE id = $1", [req.params.id]);
+    res.json({ ok: true });
+  } catch(e){
+    res.status(500).json({ error: "خطای سرور" });
+  }
+});
+
 /* ===== وضعیت مجوزها ===== */
 app.get("/api/media-state", authMiddleware, async (req, res) => {
   const result = await db.query("SELECT * FROM media_state");
@@ -214,6 +223,216 @@ app.put("/api/media-state/:studentId", authMiddleware, async (req, res) => {
     io.emit("media:update", result.rows[0]);
     res.json(result.rows[0]);
   } catch(e){
+    res.status(500).json({ error: "خطای سرور" });
+  }
+});
+
+/* ===== حضور و غیاب: بازه‌های زمانی ===== */
+app.get("/api/time-slots", authMiddleware, async (req, res) => {
+  try {
+    if(req.user.role === "manager"){
+      const result = await db.query(`
+        SELECT ts.*, c.name AS class_name
+        FROM time_slots ts LEFT JOIN classes c ON ts.class_id = c.id
+        ORDER BY ts.id DESC
+      `);
+      return res.json(result.rows);
+    }
+    const studentResult = await db.query("SELECT class_id FROM students WHERE id = $1", [req.user.id]);
+    const classId = studentResult.rows[0]?.class_id;
+    const result = await db.query(`
+      SELECT ts.*, c.name AS class_name
+      FROM time_slots ts LEFT JOIN classes c ON ts.class_id = c.id
+      WHERE ts.class_id = $1 AND ts.active = TRUE
+      ORDER BY ts.id DESC
+    `, [classId]);
+    res.json(result.rows);
+  } catch(e){
+    console.error(e);
+    res.status(500).json({ error: "خطای سرور" });
+  }
+});
+
+app.post("/api/time-slots", authMiddleware, requireManager, async (req, res) => {
+  try {
+    const { class_id, title, start_time, end_time, date, repeat_daily, late_threshold, min_presence_percent } = req.body;
+    if(!class_id || !title || !start_time || !end_time) return res.status(400).json({ error: "تمام فیلدها لازم است." });
+    const result = await db.query(
+      `INSERT INTO time_slots (class_id, title, start_time, end_time, date, repeat_daily, late_threshold, min_presence_percent)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [class_id, title, start_time, end_time, date || null, repeat_daily !== false, late_threshold || 10, min_presence_percent || 70]
+    );
+    res.json(result.rows[0]);
+  } catch(e){
+    console.error(e);
+    res.status(500).json({ error: "خطای سرور" });
+  }
+});
+
+app.put("/api/time-slots/:id", authMiddleware, requireManager, async (req, res) => {
+  try {
+    const { class_id, title, start_time, end_time, date, repeat_daily, late_threshold, min_presence_percent, active } = req.body;
+    const result = await db.query(
+      `UPDATE time_slots SET class_id=$1, title=$2, start_time=$3, end_time=$4, date=$5, repeat_daily=$6, late_threshold=$7, min_presence_percent=$8, active=$9
+       WHERE id=$10 RETURNING *`,
+      [class_id, title, start_time, end_time, date || null, repeat_daily !== false, late_threshold || 10, min_presence_percent || 70, active !== false, req.params.id]
+    );
+    res.json(result.rows[0]);
+  } catch(e){
+    console.error(e);
+    res.status(500).json({ error: "خطای سرور" });
+  }
+});
+
+app.delete("/api/time-slots/:id", authMiddleware, requireManager, async (req, res) => {
+  try {
+    await db.query("DELETE FROM time_slots WHERE id = $1", [req.params.id]);
+    res.json({ ok: true });
+  } catch(e){
+    res.status(500).json({ error: "خطای سرور" });
+  }
+});
+
+/* ===== حضور و غیاب: heartbeat و گزارش ===== */
+function durationSeconds(start, end){
+  const [sh, sm] = start.split(":").map(Number);
+  const [eh, em] = end.split(":").map(Number);
+  return Math.max(0, (eh*60+em) - (sh*60+sm)) * 60;
+}
+
+app.post("/api/attendance/heartbeat", authMiddleware, async (req, res) => {
+  try {
+    if(req.user.role !== "student") return res.status(403).json({ error: "فقط دانش‌آموز." });
+    const { face_detected } = req.body;
+    const studentId = req.user.id;
+    const now = new Date();
+    const today = now.toISOString().slice(0,10);
+    const nowTime = now.toTimeString().slice(0,5);
+
+    const studentResult = await db.query("SELECT class_id FROM students WHERE id = $1", [studentId]);
+    const classId = studentResult.rows[0]?.class_id;
+    if(!classId) return res.json({ ok: false, reason: "no_class" });
+
+    const slotsResult = await db.query(`
+      SELECT * FROM time_slots
+      WHERE class_id = $1 AND active = TRUE
+        AND (repeat_daily = TRUE OR date = $2)
+        AND start_time <= $3 AND end_time >= $3
+      ORDER BY id DESC LIMIT 1
+    `, [classId, today, nowTime]);
+    if(!slotsResult.rows.length) return res.json({ ok: false, reason: "no_active_slot" });
+
+    const slot = slotsResult.rows[0];
+
+    let attResult = await db.query(
+      "SELECT * FROM attendance WHERE time_slot_id = $1 AND student_id = $2 AND date = $3",
+      [slot.id, studentId, today]
+    );
+    let attendance;
+    if(!attResult.rows.length){
+      const insertResult = await db.query(
+        `INSERT INTO attendance (time_slot_id, student_id, date, status, first_seen_at, last_seen_at, total_seconds, face_detected)
+         VALUES ($1,$2,$3,'present',$4,$4,0,$5) RETURNING *`,
+        [slot.id, studentId, today, now, !!face_detected]
+      );
+      attendance = insertResult.rows[0];
+    } else {
+      attendance = attResult.rows[0];
+      const lastSeen = attendance.last_seen_at ? new Date(attendance.last_seen_at) : now;
+      const diffSec = Math.max(0, Math.floor((now - lastSeen) / 1000));
+      const newTotal = (attendance.total_seconds || 0) + (face_detected ? diffSec : 0);
+      const updateResult = await db.query(
+        `UPDATE attendance SET last_seen_at = $1, total_seconds = $2, face_detected = $3 WHERE id = $4 RETURNING *`,
+        [now, newTotal, !!face_detected, attendance.id]
+      );
+      attendance = updateResult.rows[0];
+    }
+
+    const slotStart = slot.start_time;
+    const firstSeenTime = attendance.first_seen_at ? new Date(attendance.first_seen_at).toTimeString().slice(0,5) : nowTime;
+    let status = "present";
+    if(firstSeenTime > slotStart){
+      const [sh, sm] = slotStart.split(":").map(Number);
+      const [fh, fm] = firstSeenTime.split(":").map(Number);
+      const diffMin = (fh*60+fm) - (sh*60+sm);
+      if(diffMin > (slot.late_threshold || 10)) status = "late";
+    }
+    if(attendance.total_seconds < ((slot.min_presence_percent || 70) / 100) * durationSeconds(slot.start_time, slot.end_time)){
+      status = "absent";
+    }
+    if(attendance.manual_override) status = attendance.status;
+
+    await db.query("UPDATE attendance SET status = $1 WHERE id = $2", [status, attendance.id]);
+
+    res.json({ ok: true, attendance: Object.assign({}, attendance, { status }) });
+  } catch(e){
+    console.error("heartbeat error", e);
+    res.status(500).json({ error: "خطای سرور" });
+  }
+});
+
+app.get("/api/attendance", authMiddleware, async (req, res) => {
+  try {
+    if(req.user.role === "manager"){
+      const { slot_id, date } = req.query;
+      let query = `
+        SELECT a.*, s.name AS student_name, ts.title AS slot_title
+        FROM attendance a
+        JOIN students s ON a.student_id = s.id
+        JOIN time_slots ts ON a.time_slot_id = ts.id
+        WHERE 1=1
+      `;
+      const params = [];
+      if(slot_id){ params.push(slot_id); query += ` AND a.time_slot_id = $${params.length}`; }
+      if(date){ params.push(date); query += ` AND a.date = $${params.length}`; }
+      query += " ORDER BY a.date DESC, a.id DESC";
+      const result = await db.query(query, params);
+      return res.json(result.rows);
+    }
+    const result = await db.query(
+      `SELECT a.*, ts.title AS slot_title FROM attendance a JOIN time_slots ts ON a.time_slot_id = ts.id
+       WHERE a.student_id = $1 ORDER BY a.date DESC`,
+      [req.user.id]
+    );
+    res.json(result.rows);
+  } catch(e){
+    console.error(e);
+    res.status(500).json({ error: "خطای سرور" });
+  }
+});
+
+app.put("/api/attendance/:id", authMiddleware, requireManager, async (req, res) => {
+  try {
+    const { status, note } = req.body;
+    if(!["present","absent","late"].includes(status)) return res.status(400).json({ error: "وضعیت نامعتبر است." });
+    const result = await db.query(
+      "UPDATE attendance SET status = $1, note = $2, manual_override = TRUE WHERE id = $3 RETURNING *",
+      [status, note || null, req.params.id]
+    );
+    res.json(result.rows[0]);
+  } catch(e){
+    console.error(e);
+    res.status(500).json({ error: "خطای سرور" });
+  }
+});
+
+app.get("/api/attendance/report/:classId", authMiddleware, requireManager, async (req, res) => {
+  try {
+    const result = await db.query(`
+      SELECT s.id AS student_id, s.name AS student_name,
+        COUNT(a.id) AS total_sessions,
+        SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) AS present_count,
+        SUM(CASE WHEN a.status = 'late' THEN 1 ELSE 0 END) AS late_count,
+        SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END) AS absent_count
+      FROM students s
+      LEFT JOIN attendance a ON a.student_id = s.id
+      WHERE s.class_id = $1
+      GROUP BY s.id, s.name
+      ORDER BY s.name
+    `, [req.params.classId]);
+    res.json(result.rows);
+  } catch(e){
+    console.error(e);
     res.status(500).json({ error: "خطای سرور" });
   }
 });
