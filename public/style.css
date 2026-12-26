@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-body{margin:0;font-family:Tahoma,Arial;background:#f1f5f9 url('/bg.jpg') center/cover fixed no-repeat;color:#1e293b;position:relative}
+body{margin:0;font-family:Tahoma,Arial;background:#f1f5f9 url('/bg.jpg') center/contain fixed no-repeat;color:#1e293b;position:relative}
 body::before{content:"";position:fixed;inset:0;background:rgba(255,255,255,.82);pointer-events:none;z-index:0}
 body > *{position:relative;z-index:1}
 button,input,select{font-family:Tahoma,Arial}
