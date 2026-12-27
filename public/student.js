@@ -182,7 +182,7 @@ async function detectFace() {
   const video = $s("localPreview");
   if (!video || video.readyState < 2) return false;
   try {
-    const detections = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions());
+    const detections = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.1 }));
     return !!detections;
   } catch (e) { return false; }
 }
