@@ -6,21 +6,11 @@ const State = {
   token: localStorage.getItem("sm_token") || null,
   role: localStorage.getItem("sm_role") || null,
   student: JSON.parse(localStorage.getItem("sm_student") || "null"),
-  classes: [],
-  students: [],
-  requests: [],
-  mediaState: {},
-  timeSlots: [],
-  attendance: [],
+  classes: [], students: [], requests: [], mediaState: {},
+  timeSlots: [], attendance: [],
   audioPrefs: JSON.parse(localStorage.getItem("sm_audio_prefs") || "{}"),
-  currentPage: 0,
-  pageSize: 16,
-  liveClassFilter: "",
-  hiddenTiles: new Set(),
-  peerConnections: {},
-  remoteStreams: {},
-  audioElements: {},
-  socket: null
+  currentPage: 0, pageSize: 16, liveClassFilter: "",
+  hiddenTiles: new Set(), peerConnections: {}, remoteStreams: {}, audioElements: {}, socket: null
 };
 
 const $ = id => document.getElementById(id);
@@ -28,11 +18,7 @@ const $ = id => document.getElementById(id);
 async function api(path, method = "GET", body = null) {
   const headers = { "Content-Type": "application/json" };
   if (State.token) headers["Authorization"] = "Bearer " + State.token;
-  const res = await fetch(API_BASE + path, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : null
-  });
+  const res = await fetch(API_BASE + path, { method, headers, body: body ? JSON.stringify(body) : null });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "خطای سرور");
   return data;
@@ -54,10 +40,8 @@ async function doLogin() {
   $("loginMessage").textContent = "";
   try {
     const data = await api("/login", "POST", { username, password });
-    State.token = data.token;
-    State.role = data.role;
-    localStorage.setItem("sm_token", data.token);
-    localStorage.setItem("sm_role", data.role);
+    State.token = data.token; State.role = data.role;
+    localStorage.setItem("sm_token", data.token); localStorage.setItem("sm_role", data.role);
     if (data.role === "manager") {
       localStorage.removeItem("sm_student");
       $("loginScreen").hidden = true; $("studentApp").hidden = true; $("managerApp").hidden = false;
@@ -90,12 +74,7 @@ async function loadAllManagerData() {
 async function loadClasses() { State.classes = await api("/classes"); }
 async function loadStudents() { State.students = await api("/students"); }
 async function loadRequests() { State.requests = await api("/requests"); renderRequests(); }
-async function loadMediaState() {
-  const rows = await api("/media-state");
-  State.mediaState = {};
-  rows.forEach(r => { State.mediaState[r.student_id] = r; });
-  renderVideos(); renderAudioList();
-}
+async function loadMediaState() { const rows = await api("/media-state"); State.mediaState = {}; rows.forEach(r => { State.mediaState[r.student_id] = r; }); renderVideos(); renderAudioList(); }
 async function loadTimeSlots() { State.timeSlots = await api("/time-slots"); renderTimeSlots(); }
 async function loadAttendance() { State.attendance = await api("/attendance"); renderAttendance(); }
 
@@ -105,8 +84,7 @@ function setAudioPref(studentId, key, value) { const p = getAudioPref(studentId)
 
 function renderClasses() {
   renderClassList();
-  const select = $("classSelect");
-  select.innerHTML = '<option value="">انتخاب کلاس</option>';
+  const select = $("classSelect"); select.innerHTML = '<option value="">انتخاب کلاس</option>';
   State.classes.forEach(c => { const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; select.appendChild(o); });
   updateStats();
 }
@@ -335,7 +313,7 @@ function renderAttendance() {
     const row = document.createElement("div"); row.className = "item";
     const info = document.createElement("span");
     const pct = typeof a.presence_percent === "number" ? a.presence_percent : 0;
-    info.textContent = `${a.student_name || ""} | ${a.slot_title || ""} | تاریخ: ${a.date} | وضعیت: ${a.status} | درصد: ${pct}%`;
+    info.textContent = `${a.student_name || ""} | ${a.slot_title || ""} | تاریخ: ${a.date} | وضعیت: ${a.status} | درصد جلسه: ${pct}%`;
     row.appendChild(info); list.appendChild(row);
   });
 }
@@ -386,10 +364,20 @@ function initManagerEvents() {
         const div = document.createElement("div"); div.className = "item";
         const total = parseInt(r.total_sessions) || 0; const present = parseInt(r.present_count) || 0; const late = parseInt(r.late_count) || 0; const absent = parseInt(r.absent_count) || 0;
         const pct = typeof r.presence_percent === "number" ? r.presence_percent : 0;
-        div.textContent = `${r.student_name} | جلسات: ${total} | حاضر: ${present} | تأخیر: ${late} | غایب: ${absent} | درصد حضور: ${pct}%`;
+        const curPct = typeof r.current_percent === "number" ? r.current_percent : 0;
+        div.textContent = `${r.student_name} | جلسات هفته: ${total} | حاضر: ${present} | تأخیر: ${late} | غایب: ${absent} | درصد کل هفته: ${pct}% | درصد جلسه فعلی: ${curPct}%`;
         list.appendChild(div);
       });
     } catch (e) { alert(e.message); }
+  });
+  $("exportCsv").addEventListener("click", async () => {
+    const classId = $("reportClassSelect").value; if (!classId) return alert("کلاس را انتخاب کنید.");
+    const token = State.token;
+    const res = await fetch(`/api/attendance/report/${classId}/export`, { headers: { "Authorization": "Bearer " + token } });
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = "weekly-report.csv"; a.click();
+    URL.revokeObjectURL(url);
   });
   $("logoutButton").addEventListener("click", logout);
 }
