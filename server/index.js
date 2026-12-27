@@ -378,7 +378,7 @@ app.get("/api/attendance", authMiddleware, async (req, res) => {
     if(req.user.role === "manager"){
       const { slot_id, date } = req.query;
       let query = `
-        SELECT a.*, s.name AS student_name, ts.title AS slot_title
+        SELECT a.*, s.name AS student_name, ts.title AS slot_title, ts.start_time, ts.end_time, ts.min_presence_percent
         FROM attendance a
         JOIN students s ON a.student_id = s.id
         JOIN time_slots ts ON a.time_slot_id = ts.id
@@ -389,19 +389,25 @@ app.get("/api/attendance", authMiddleware, async (req, res) => {
       if(date){ params.push(date); query += ` AND a.date = $${params.length}`; }
       query += " ORDER BY a.date DESC, a.id DESC";
       const result = await db.query(query, params);
-      return res.json(result.rows);
+      return res.json(result.rows.map(addPercent));
     }
     const result = await db.query(
-      `SELECT a.*, ts.title AS slot_title FROM attendance a JOIN time_slots ts ON a.time_slot_id = ts.id
+      `SELECT a.*, ts.title AS slot_title, ts.start_time, ts.end_time, ts.min_presence_percent FROM attendance a JOIN time_slots ts ON a.time_slot_id = ts.id
        WHERE a.student_id = $1 ORDER BY a.date DESC`,
       [req.user.id]
     );
-    res.json(result.rows);
+    res.json(result.rows.map(addPercent));
   } catch(e){
     console.error(e);
     res.status(500).json({ error: "خطای سرور" });
   }
 });
+
+function addPercent(row){
+  const dur = durationSeconds(row.start_time, row.end_time);
+  const pct = dur > 0 ? Math.min(100, Math.round(((row.total_seconds || 0) / dur) * 100)) : 0;
+  return Object.assign({}, row, { presence_percent: pct });
+}
 
 app.put("/api/attendance/:id", authMiddleware, requireManager, async (req, res) => {
   try {
@@ -425,14 +431,26 @@ app.get("/api/attendance/report/:classId", authMiddleware, requireManager, async
         COUNT(a.id) AS total_sessions,
         SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) AS present_count,
         SUM(CASE WHEN a.status = 'late' THEN 1 ELSE 0 END) AS late_count,
-        SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END) AS absent_count
+        SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END) AS absent_count,
+        COALESCE(SUM(a.total_seconds), 0) AS total_seconds_sum,
+        COALESCE(SUM(
+          CASE WHEN ts.id IS NOT NULL THEN
+            CASE WHEN ts.start_time < ts.end_time THEN
+              (EXTRACT(EPOCH FROM (ts.end_time::time - ts.start_time::time)))
+            ELSE 0 END
+          ELSE 0 END
+        ), 0) AS total_duration_sum
       FROM students s
       LEFT JOIN attendance a ON a.student_id = s.id
+      LEFT JOIN time_slots ts ON a.time_slot_id = ts.id
       WHERE s.class_id = $1
       GROUP BY s.id, s.name
       ORDER BY s.name
     `, [req.params.classId]);
-    res.json(result.rows);
+    res.json(result.rows.map(r => {
+      const pct = r.total_duration_sum > 0 ? Math.min(100, Math.round((parseFloat(r.total_seconds_sum) / parseFloat(r.total_duration_sum)) * 100)) : 0;
+      return Object.assign({}, r, { presence_percent: pct });
+    }));
   } catch(e){
     console.error(e);
     res.status(500).json({ error: "خطای سرور" });
