@@ -14,7 +14,7 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "10mb" }));
 app.use(express.static(path.join(__dirname, "..", "public")));
 
 /* ===== احراز هویت ===== */
@@ -306,8 +306,8 @@ app.post("/api/attendance/heartbeat", authMiddleware, async (req, res) => {
     const { face_detected } = req.body;
     const studentId = req.user.id;
     const now = new Date();
-    const today = now.toISOString().slice(0,10);
-    const nowTime = now.toTimeString().slice(0,5);
+    const today = now.toLocaleDateString("en-CA", { timeZone: "Asia/Tehran" });
+    const nowTime = now.toLocaleTimeString("en-GB", { timeZone: "Asia/Tehran", hour: "2-digit", minute: "2-digit" });
 
     const studentResult = await db.query("SELECT class_id FROM students WHERE id = $1", [studentId]);
     const classId = studentResult.rows[0]?.class_id;
@@ -349,7 +349,9 @@ app.post("/api/attendance/heartbeat", authMiddleware, async (req, res) => {
     }
 
     const slotStart = slot.start_time;
-    const firstSeenTime = attendance.first_seen_at ? new Date(attendance.first_seen_at).toTimeString().slice(0,5) : nowTime;
+    const firstSeenTime = attendance.first_seen_at
+      ? new Date(attendance.first_seen_at).toLocaleTimeString("en-GB", { timeZone: "Asia/Tehran", hour: "2-digit", minute: "2-digit" })
+      : nowTime;
     let status = "present";
     if(firstSeenTime > slotStart){
       const [sh, sm] = slotStart.split(":").map(Number);
