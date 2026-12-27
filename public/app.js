@@ -1,4 +1,4 @@
-/* Study Monitor - app.js (مدیر + API + Socket.IO + Attendance) */
+/* Study Monitor - app.js (مدیر + API + Socket.IO + Attendance + Voice) */
 const API_BASE = "/api";
 const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 
@@ -7,11 +7,13 @@ const State = {
   role: localStorage.getItem("sm_role") || null,
   student: JSON.parse(localStorage.getItem("sm_student") || "null"),
   classes: [], students: [], requests: [], mediaState: {},
-  timeSlots: [], attendance: [],
+  timeSlots: [], attendance: [], voiceLibrary: [], voiceDeliveries: [],
   audioPrefs: JSON.parse(localStorage.getItem("sm_audio_prefs") || "{}"),
   currentPage: 0, pageSize: 16, liveClassFilter: "",
   hiddenTiles: new Set(), peerConnections: {}, remoteStreams: {}, audioElements: {}, socket: null
 };
+
+let voiceRecorder = null, voiceChunks = [], voiceBlob = null, voiceBase64 = null, voiceMime = "audio/webm";
 
 const $ = id => document.getElementById(id);
 
@@ -32,6 +34,8 @@ function initSocket() {
   State.socket.on("request:new", async () => { if (State.role === "manager") await loadRequests(); });
   State.socket.on("request:update", async () => { if (State.role === "manager") await loadRequests(); });
   State.socket.on("media:update", async () => { if (State.role === "manager") await loadMediaState(); });
+  State.socket.on("voice:played", async () => { if (State.role === "manager") await loadVoiceDeliveries(); });
+  State.socket.on("voice:answered", async () => { if (State.role === "manager") await loadVoiceDeliveries(); });
 }
 
 async function doLogin() {
@@ -68,7 +72,7 @@ function logout() {
 }
 
 async function loadAllManagerData() {
-  await Promise.all([loadClasses(), loadStudents(), loadRequests(), loadMediaState(), loadTimeSlots(), loadAttendance()]);
+  await Promise.all([loadClasses(), loadStudents(), loadRequests(), loadMediaState(), loadTimeSlots(), loadAttendance(), loadVoiceLibrary(), loadVoiceDeliveries()]);
   renderAllManager();
 }
 async function loadClasses() { State.classes = await api("/classes"); }
@@ -77,6 +81,8 @@ async function loadRequests() { State.requests = await api("/requests"); renderR
 async function loadMediaState() { const rows = await api("/media-state"); State.mediaState = {}; rows.forEach(r => { State.mediaState[r.student_id] = r; }); renderVideos(); renderAudioList(); }
 async function loadTimeSlots() { State.timeSlots = await api("/time-slots"); renderTimeSlots(); }
 async function loadAttendance() { State.attendance = await api("/attendance"); renderAttendance(); }
+async function loadVoiceLibrary() { State.voiceLibrary = await api("/voice-library"); renderVoiceLibrary(); }
+async function loadVoiceDeliveries() { State.voiceDeliveries = await api("/voice-deliveries"); renderVoiceDeliveries(); }
 
 function getMedia(studentId) { return State.mediaState[studentId] || { student_id: studentId, camera_allowed: false, microphone_allowed: false, camera_live: false, mic_live: false }; }
 function getAudioPref(studentId) { if (!State.audioPrefs[studentId]) State.audioPrefs[studentId] = { muted: false, volume: 1 }; return State.audioPrefs[studentId]; }
@@ -318,6 +324,94 @@ function renderAttendance() {
   });
 }
 
+/* ===== Voice Library ===== */
+function initVoiceUI() {
+  if (window.__voiceBound) return; window.__voiceBound = true;
+  const recBtn = $("vlRecordBtn"), stopBtn = $("vlStopBtn"), fileInput = $("vlFileInput"), sendBtn = $("vlSendBtn");
+  if (!recBtn) return;
+  recBtn.addEventListener("click", async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voiceRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      voiceChunks = [];
+      voiceRecorder.ondataavailable = e => { if (e.data.size > 0) voiceChunks.push(e.data); };
+      voiceRecorder.onstop = () => {
+        voiceBlob = new Blob(voiceChunks, { type: "audio/webm" });
+        voiceMime = "audio/webm";
+        const reader = new FileReader();
+        reader.onloadend = () => { voiceBase64 = reader.result; $("vlPreview").textContent = "ویس ضبط شد (" + Math.round(voiceBlob.size / 1024) + " KB)"; };
+        reader.readAsDataURL(voiceBlob);
+        stream.getTracks().forEach(t => t.stop());
+      };
+      voiceRecorder.start(); recBtn.disabled = true; stopBtn.disabled = false;
+    } catch (e) { alert("دسترسی به میکروفون ممکن نشد: " + e.message); }
+  });
+  stopBtn.addEventListener("click", () => { if (voiceRecorder && voiceRecorder.state !== "inactive") { voiceRecorder.stop(); stopBtn.disabled = true; recBtn.disabled = false; } });
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files[0]; if (!file) return;
+    voiceMime = file.type || "audio/mpeg";
+    const reader = new FileReader();
+    reader.onloadend = () => { voiceBase64 = reader.result; $("vlPreview").textContent = "فایل انتخاب شد: " + file.name + " (" + Math.round(file.size / 1024) + " KB)"; };
+    reader.readAsDataURL(file);
+  });
+  sendBtn.addEventListener("click", async () => {
+    const title = $("vlTitle").value.trim(); const question = $("vlQuestion").value.trim() || "داری می‌خونی؟";
+    const target_class_id = $("vlTargetClass").value || null; const target_student_id = $("vlTargetStudent").value || null;
+    if (!title) return alert("عنوان را وارد کنید."); if (!voiceBase64) return alert("اول ویس ضبط یا آپلود کنید.");
+    try {
+      await api("/voice-library", "POST", { title, question, target_class_id, target_student_id, audio_base64: voiceBase64, audio_mime: voiceMime });
+      $("vlTitle").value = ""; $("vlPreview").textContent = ""; voiceBase64 = null;
+      await loadVoiceLibrary(); alert("ویس به کتابخانه اضافه شد.");
+    } catch (e) { alert(e.message); }
+  });
+}
+
+function renderVoiceLibrary() {
+  const list = $("vlList"); if (!list) return; list.innerHTML = "";
+  if (!State.voiceLibrary.length) { list.innerHTML = '<div class="empty">کتابخانه خالی است.</div>'; return; }
+  State.voiceLibrary.forEach(vl => {
+    const item = document.createElement("div"); item.className = "request-item";
+    const head = document.createElement("div"); head.className = "request-head";
+    const title = document.createElement("span"); title.className = "request-type"; title.textContent = `🎤 ${vl.title}`;
+    const badge = document.createElement("span"); badge.className = "badge " + (vl.active ? "accepted" : "rejected"); badge.textContent = vl.active ? "فعال" : "غیرفعال";
+    head.append(title, badge); item.appendChild(head);
+    const meta = document.createElement("div"); meta.className = "hint";
+    meta.textContent = `سؤال: ${vl.question || "داری می‌خونی؟"} | هدف: ${vl.student_name || vl.class_name || "همه"}`;
+    item.appendChild(meta);
+    const audio = document.createElement("audio"); audio.controls = true; audio.src = vl.audio_base64; audio.style.width = "100%"; item.appendChild(audio);
+    const toggleBtn = document.createElement("button"); toggleBtn.className = "secondary"; toggleBtn.textContent = vl.active ? "غیرفعال کردن" : "فعال کردن";
+    toggleBtn.onclick = async () => { try { await api("/voice-library/" + vl.id, "PUT", { active: !vl.active }); await loadVoiceLibrary(); } catch (e) { alert(e.message); } };
+    const delBtn = document.createElement("button"); delBtn.className = "danger"; delBtn.textContent = "حذف";
+    delBtn.onclick = async () => { if (!confirm("حذف ویس؟")) return; try { await api("/voice-library/" + vl.id, "DELETE"); await loadVoiceLibrary(); } catch (e) { alert(e.message); } };
+    item.append(toggleBtn, delBtn);
+    list.appendChild(item);
+  });
+}
+
+function renderVoiceDeliveries() {
+  const list = $("vdList"); if (!list) return; list.innerHTML = "";
+  if (!State.voiceDeliveries.length) { list.innerHTML = '<div class="empty">هنوز ویسی پخش نشده است.</div>'; return; }
+  State.voiceDeliveries.forEach(vd => {
+    const item = document.createElement("div"); item.className = "request-item";
+    const head = document.createElement("div"); head.className = "request-head";
+    const title = document.createElement("span"); title.className = "request-type"; title.textContent = `🎤 ${vd.voice_title} — ${vd.student_name}`;
+    const badge = document.createElement("span"); badge.className = "badge " + (vd.answer === "yes" ? "accepted" : vd.answer === "no" ? "rejected" : "pending"); badge.textContent = vd.answer === "yes" ? "بله" : vd.answer === "no" ? "خیر" : "جواب نداده";
+    head.append(title, badge); item.appendChild(head);
+    const meta = document.createElement("div"); meta.className = "hint";
+    const played = vd.played_at ? new Date(vd.played_at).toLocaleString("fa-IR") : "پخش نشده";
+    const answered = vd.answered_at ? new Date(vd.answered_at).toLocaleString("fa-IR") : "جواب نداده";
+    meta.textContent = `پخش: ${played} | پاسخ: ${answered}`;
+    item.appendChild(meta);
+    list.appendChild(item);
+  });
+}
+
+function populateVoiceTargets() {
+  const classSel = $("vlTargetClass"), studentSel = $("vlTargetStudent");
+  if (classSel) { classSel.innerHTML = '<option value="">همه کلاس‌ها</option>'; State.classes.forEach(c => { const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; classSel.appendChild(o); }); }
+  if (studentSel) { studentSel.innerHTML = '<option value="">همه دانش‌آموزان</option>'; State.students.forEach(s => { const o = document.createElement("option"); o.value = s.id; o.textContent = s.name; studentSel.appendChild(o); }); }
+}
+
 function populateLiveClassFilter() {
   const sel = $("liveClassFilter"); if (!sel) return; const prev = sel.value;
   sel.innerHTML = '<option value="">همه کلاس‌ها</option>';
@@ -374,10 +468,8 @@ function initManagerEvents() {
     const classId = $("reportClassSelect").value; if (!classId) return alert("کلاس را انتخاب کنید.");
     const token = State.token;
     const res = await fetch(`/api/attendance/report/${classId}/export`, { headers: { "Authorization": "Bearer " + token } });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "weekly-report.csv"; a.click();
-    URL.revokeObjectURL(url);
+    const blob = await res.blob(); const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = "weekly-report.csv"; a.click(); URL.revokeObjectURL(url);
   });
   $("logoutButton").addEventListener("click", logout);
 }
@@ -385,6 +477,7 @@ function initManagerEvents() {
 function renderAllManager() {
   renderClasses(); renderStudents(); renderRequests(); populateLiveClassFilter(); populateSlotClassSelect();
   renderVideos(); renderAudioList(); renderTimeSlots(); renderAttendance(); updateStats();
+  renderVoiceLibrary(); renderVoiceDeliveries(); populateVoiceTargets(); initVoiceUI();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {

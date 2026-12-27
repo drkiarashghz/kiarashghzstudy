@@ -22,6 +22,7 @@
   </div>
 </div>
 
+<!-- ===================== پنل مدیر ===================== -->
 <div id="managerApp" hidden>
 <header>
   <span>🎓 Study Monitor | پنل مدیریت</span>
@@ -38,6 +39,7 @@
     <button class="nav-button" data-page="live">📹 تصاویر زنده</button>
     <button class="nav-button" data-page="audio">🎤 صدای زنده</button>
     <button class="nav-button" data-page="attendance">📋 حضور و غیاب</button>
+    <button class="nav-button" data-page="voice">🎤 کتابخانه ویس</button>
   </nav>
 </aside>
 <main>
@@ -187,10 +189,40 @@
     <div id="reportList"></div>
   </div>
 </section>
+
+<section id="voice" class="section">
+  <h2>🎤 کتابخانه پیام‌های صوتی</h2>
+  <div class="notice">
+    ویس ضبط کن یا آپلود کن، هدف رو انتخاب کن. سیستم به‌صورت خودکار و رندم تو یک‌سوم آخر هر بازه (فقط وقتی دوربین دانش‌آموز بازه) یه ویس براش پخش می‌کنه. دانش‌آموز می‌شنوه و به سؤال جواب می‌ده.
+  </div>
+  <div class="card">
+    <h3>افزودن ویس به کتابخانه</h3>
+    <div class="form-grid">
+      <input id="vlTitle" placeholder="عنوان (مثلاً داری می‌خونی؟)">
+      <input id="vlQuestion" placeholder="متن سؤال" value="داری می‌خونی؟">
+      <select id="vlTargetClass"><option value="">همه کلاس‌ها</option></select>
+      <select id="vlTargetStudent"><option value="">همه دانش‌آموزان</option></select>
+    </div>
+    <div class="form-actions">
+      <button class="action" id="vlRecordBtn">🎤 شروع ضبط</button>
+      <button class="secondary" id="vlStopBtn" disabled>توقف ضبط</button>
+      <input type="file" id="vlFileInput" accept="audio/*" style="width:auto">
+      <button class="action" id="vlSendBtn">افزودن به کتابخانه</button>
+    </div>
+    <div id="vlPreview" class="hint"></div>
+  </div>
+  <h3>ویس‌های کتابخانه</h3>
+  <div id="vlList"></div>
+  <div class="card">
+    <h3>📊 گزارش پخش ویس‌ها</h3>
+    <div id="vdList"></div>
+  </div>
+</section>
 </main>
 </div>
 </div>
 
+<!-- ===================== پنل دانش‌آموز ===================== -->
 <div id="studentApp" hidden>
 <header>
   <span>🎓 Study Monitor | پنل دانش‌آموز</span>
@@ -245,6 +277,10 @@
   <div class="card">
     <h3>📋 حضور و غیاب من</h3>
     <div id="studentAttendanceList"></div>
+  </div>
+  <div class="card">
+    <h3>🎤 پیام‌های صوتی مدیر</h3>
+    <div id="studentVoiceList"></div>
   </div>
 </main>
 </div>
