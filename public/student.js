@@ -191,7 +191,7 @@ async function detectFace() {
 async function sendHeartbeat() {
   if (!State.student) return;
   const now = Date.now();
-  if (now - lastHeartbeatSent < 240000) return; // حداقل ۴ دقیقه فاصله
+  if (now - lastHeartbeatSent < 240000) return;
   lastHeartbeatSent = now;
   let faceOk = false;
   if (localVideoStream) {
@@ -205,7 +205,7 @@ async function sendHeartbeat() {
 function startHeartbeat() {
   if (heartbeatTimer) return;
   sendHeartbeat();
-  heartbeatTimer = setInterval(sendHeartbeat, 300000); // هر ۵ دقیقه
+  heartbeatTimer = setInterval(sendHeartbeat, 300000);
 }
 
 function stopHeartbeat() {
@@ -259,4 +259,5 @@ function initStudentPanel() {
 
   loadStudentData();
   setInterval(loadStudentData, 15000);
+  startHeartbeat();
 }
