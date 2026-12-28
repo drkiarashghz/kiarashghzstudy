@@ -174,7 +174,6 @@ app.post("/api/attendance/heartbeat", authMiddleware, async (req, res) => {
     if(attendance.manual_override) status = attendance.status;
     await db.query("UPDATE attendance SET status = $1 WHERE id = $2", [status, attendance.id]);
 
-    /* ===== پخش خودکار ویس ===== */
     if(face_detected){
       await maybeScheduleVoice(studentId, classId, slot, today);
     }
@@ -186,11 +185,8 @@ app.post("/api/attendance/heartbeat", authMiddleware, async (req, res) => {
 /* ===== منطق پخش خودکار ویس ===== */
 async function maybeScheduleVoice(studentId, classId, slot, today){
   try {
-    /* چک کن قبلاً تو این بازه ویس پخش شده؟ */
     const existing = await db.query("SELECT * FROM voice_deliveries WHERE student_id = $1 AND time_slot_id = $2 AND date = $3", [studentId, slot.id, today]);
     if(existing.rows.length) return;
-
-    /* محاسبه یک‌سوم آخر بازه */
     const dur = durationSeconds(slot.start_time, slot.end_time);
     if(dur <= 0) return;
     const nowTime = getNowTimeTehran();
@@ -198,13 +194,10 @@ async function maybeScheduleVoice(studentId, classId, slot, today){
     const [eh, em] = slot.end_time.split(":").map(Number);
     const [nh, nm] = nowTime.split(":").map(Number);
     const startSec = sh*3600 + sm*60;
-    const endSec = eh*3600 + em*60;
     const nowSec = nh*3600 + nm*60;
     const oneThirdStart = startSec + (dur * 2 / 3);
+    if(nowSec < oneThirdStart) return;
 
-    if(nowSec < oneThirdStart) return; /* هنوز تو یک‌سوم آخر نیستیم */
-
-    /* انتخاب ویس رندم: اولویت دانش‌آموز خاص > کلاس > همه */
     const voices = await db.query(`
       SELECT * FROM voice_library
       WHERE active = TRUE
@@ -214,7 +207,6 @@ async function maybeScheduleVoice(studentId, classId, slot, today){
     if(!voices.rows.length) return;
     const voice = voices.rows[0];
 
-    /* ثبت تحویل */
     const ins = await db.query(
       `INSERT INTO voice_deliveries (voice_id, student_id, time_slot_id, date, scheduled_at)
        VALUES ($1,$2,$3,$4,NOW()) ON CONFLICT DO NOTHING RETURNING *`,
@@ -327,9 +319,14 @@ app.put("/api/attendance/:id", authMiddleware, requireManager, async (req, res) 
   try { const { status, note } = req.body; if(!["present","absent","late"].includes(status)) return res.status(400).json({ error: "وضعیت نامعتبر است." }); const r = await db.query("UPDATE attendance SET status = $1, note = $2, manual_override = TRUE WHERE id = $3 RETURNING *", [status, note || null, req.params.id]); res.json(r.rows[0]); }
   catch(e){ res.status(500).json({ error: "خطای سرور" }); }
 });
+
+/* ===== گزارش هفتگی با current_percent از بازه فعال ===== */
 app.get("/api/attendance/report/:classId", authMiddleware, requireManager, async (req, res) => {
   try {
-    const today = getTodayTehran(); const weekStart = getWeekStart(today);
+    const today = getTodayTehran();
+    const weekStart = getWeekStart(today);
+    const nowTime = getNowTimeTehran();
+
     const weekly = await db.query(`
       SELECT s.id AS student_id, s.name AS student_name,
         COUNT(a.id) AS total_sessions,
@@ -344,17 +341,44 @@ app.get("/api/attendance/report/:classId", authMiddleware, requireManager, async
       WHERE s.class_id = $1
       GROUP BY s.id, s.name ORDER BY s.name
     `, [req.params.classId, weekStart]);
+
+    /* پیدا کردن بازه فعال الان */
+    const activeSlotResult = await db.query(`
+      SELECT * FROM time_slots
+      WHERE class_id = $1 AND active = TRUE
+        AND (repeat_daily = TRUE OR date = $2)
+        AND start_time <= $3 AND end_time >= $3
+      ORDER BY id DESC LIMIT 1
+    `, [req.params.classId, today, nowTime]);
+    const activeSlot = activeSlotResult.rows[0] || null;
+
     const out = [];
     for(const r of weekly.rows){
       const pct = r.total_duration_sum > 0 ? Math.min(100, Math.round((parseFloat(r.total_seconds_sum) / parseFloat(r.total_duration_sum)) * 100)) : 0;
-      const lastAtt = await db.query(`SELECT a.*, ts.start_time, ts.end_time, ts.title FROM attendance a JOIN time_slots ts ON a.time_slot_id = ts.id WHERE a.student_id = $1 AND a.date >= $2 ORDER BY a.date DESC, a.id DESC LIMIT 1`, [r.student_id, weekStart]);
+
       let currentPct = 0, currentSlot = "";
-      if(lastAtt.rows.length){ const la = lastAtt.rows[0]; const dur = durationSeconds(la.start_time, la.end_time); currentPct = dur > 0 ? Math.min(100, Math.round(((la.total_seconds || 0) / dur) * 100)) : 0; currentSlot = la.title || ""; }
-      out.push(Object.assign({}, r, { presence_percent: pct, current_percent: currentPct, current_slot: currentSlot }));
+      if(activeSlot){
+        currentSlot = activeSlot.title || "";
+        const dur = durationSeconds(activeSlot.start_time, activeSlot.end_time);
+        const att = await db.query(
+          "SELECT total_seconds FROM attendance WHERE time_slot_id = $1 AND student_id = $2 AND date = $3",
+          [activeSlot.id, r.student_id, today]
+        );
+        if(att.rows.length && dur > 0){
+          currentPct = Math.min(100, Math.round(((att.rows[0].total_seconds || 0) / dur) * 100));
+        }
+      }
+
+      out.push(Object.assign({}, r, {
+        presence_percent: pct,
+        current_percent: currentPct,
+        current_slot: currentSlot
+      }));
     }
     res.json(out);
   } catch(e){ console.error(e); res.status(500).json({ error: "خطای سرور" }); }
 });
+
 app.get("/api/attendance/report/:classId/export", authMiddleware, requireManager, async (req, res) => {
   try {
     const today = getTodayTehran(); const weekStart = getWeekStart(today);
