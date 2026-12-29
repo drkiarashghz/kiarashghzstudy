@@ -257,7 +257,7 @@
   <h3>پنل من</h3>
   <nav>
     <button class="student-nav-button selected" data-spage="sdashboard">🏠 داشبورد</button>
-    <button class="student-nav-button" data-spage="smedia">📷 دوربین و میکروفون</button>
+    <button class="student-nav-button" data-spage="smedia">📷 بازه‌های کلاس</button>
     <button class="student-nav-button" data-spage="srequests">📨 درخواست‌ها</button>
     <button class="student-nav-button" data-spage="sattendance">📋 حضور و غیاب</button>
     <button class="student-nav-button" data-spage="svoice">🎤 پیام‌های صوتی</button>
@@ -277,11 +277,18 @@
     <div class="card">درصد جلسه فعلی<div class="number" id="sdashPresenceCurrent">۰٪</div></div>
     <div class="card">پیام‌های جدید<div class="number" id="sdashNewVoices">۰</div></div>
   </div>
-  <div class="notice" style="margin-top:14px">برای فعال‌سازی دوربین یا میکروفون، از منوی سمت راست به بخش «📷 دوربین و میکروفون» برو.</div>
+  <div class="notice" style="margin-top:14px">برای ورود به کلاس، از منوی سمت راست به بخش «📷 بازه‌های کلاس» برو.</div>
 </section>
 
 <section id="smedia" class="student-section">
+  <h2>📷 بازه‌های کلاس</h2>
+  <div class="notice">برای ورود، بازه باید در زمان فعال خودش باشه. با کلیک روی «ورود»، دوربین روشن می‌شه.</div>
+  <div id="studentSlotsList"></div>
+</section>
+
+<section id="smedia-active" class="student-section">
   <h2>📷 کنترل ارسال تصویر و صدا</h2>
+  <button class="secondary" id="backToSlotsBtn" style="margin-bottom:10px">🔙 بازگشت به بازه‌ها</button>
   <div class="notice">
     فعال‌سازی فقط با تصمیم خودت و پس از قبول درخواست مدیر انجام می‌شود. مدیر نمی‌تواند مخفیانه دوربین یا میکروفون را روشن کند.
     هیچ تصویر یا صدایی ذخیره نمی‌شود.
@@ -313,12 +320,6 @@
     </div>
   </div>
   <video id="localPreview" class="local-preview" autoplay muted playsinline hidden></video>
-
-  <div class="card" style="margin-top:14px">
-    <h3>🚪 ورود به بازه‌های کلاس</h3>
-    <div class="notice">برای ورود، بازه باید در زمان فعال خودش باشه. با کلیک روی «ورود»، دوربین روشن می‌شه.</div>
-    <div id="studentSlotsList"></div>
-  </div>
 </section>
 
 <section id="srequests" class="student-section">

@@ -114,22 +114,16 @@ function renderStudentSlots() {
     btn.textContent = isActive ? "🚪 ورود" : "غیرفعال";
     btn.disabled = !isActive;
     if (isActive) {
-      btn.onclick = async () => {
+      btn.onclick = () => {
         if (!State.myMedia || !State.myMedia.camera_allowed) {
           alert("ابتدا درخواست دوربین مدیر را قبول کن.");
           return;
         }
-        if (localVideoStream) { alert("دوربین از قبل روشن است."); return; }
-        try {
-          const constraints = { video: getQualityConstraints(), audio: false };
-          localVideoStream = await navigator.mediaDevices.getUserMedia(constraints);
-          $s("localPreview").srcObject = localVideoStream;
-          $s("localPreview").hidden = false;
-          await apiS("/media-state/" + State.student.id, "PUT", { camera_live: true, mic_live: !!localAudioStream });
-          await restartStudentPC();
-          await loadStudentData();
-          startHeartbeat();
-        } catch (e) { alert("دسترسی به دوربین ممکن نشد: " + e.message); }
+        /* نمایش صفحه کنترل ارسال */
+        document.querySelectorAll(".student-section").forEach(s => s.classList.remove("active"));
+        document.querySelectorAll(".student-nav-button").forEach(x => x.classList.remove("selected"));
+        $s("smedia-active").classList.add("active");
+        State.activeSlot = slot;
       };
     }
     row.append(info, btn);
@@ -336,6 +330,21 @@ function initStudentPanel() {
   });
 
   $s("studentLogoutButton").addEventListener("click", logout);
+
+  const backBtn = $s("backToSlotsBtn");
+  if (backBtn) {
+    backBtn.addEventListener("click", () => {
+      if (localVideoStream) { localVideoStream.getTracks().forEach(t => t.stop()); localVideoStream = null; }
+      if (localAudioStream) { localAudioStream.getTracks().forEach(t => t.stop()); localAudioStream = null; }
+      $s("localPreview").srcObject = null; $s("localPreview").hidden = true;
+      if (studentPC) { try { studentPC.close(); } catch (e) {} studentPC = null; }
+      document.querySelectorAll(".student-section").forEach(s => s.classList.remove("active"));
+      document.querySelectorAll(".student-nav-button").forEach(x => x.classList.remove("selected"));
+      $s("smedia").classList.add("active");
+      document.querySelector('[data-spage="smedia"]').classList.add("selected");
+      renderStudentSlots();
+    });
+  }
 
   const qSel = $s("videoQualitySelect");
   if (qSel) {
