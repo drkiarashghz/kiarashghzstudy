@@ -296,7 +296,6 @@ async function applyVideoQuality() {
   } catch (e) { console.error("quality change error", e); }
 }
 
-/* ===== گزارش مصرف اینترنت ===== */
 let lastBytesSent = 0;
 let lastBytesReceived = 0;
 

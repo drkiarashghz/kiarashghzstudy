@@ -1,4 +1,4 @@
-/* Study Monitor - app.js (مدیر + API + Socket.IO + Attendance + Voice + Quality + Traffic + Duration) */
+/* Study Monitor - app.js (مدیر + API + Socket.IO + Attendance + Voice + Quality + Traffic) */
 const API_BASE = "/api";
 const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 
@@ -303,7 +303,7 @@ function updateStats() {
   if (lc) lc.textContent = State.students.filter(s => { const m = getMedia(s.id); return m.camera_live || m.mic_live; }).length;
 }
 
-/* ===== Time Slots با جزئیات حضوری ===== */
+/* ===== Time Slots ===== */
 function renderTimeSlots() {
   const list = $("slotList"); if (!list) return; list.innerHTML = "";
   if (!State.timeSlots.length) { list.innerHTML = '<div class="empty">هنوز بازه‌ای تعریف نشده است.</div>'; return; }
@@ -424,7 +424,6 @@ function renderVoiceLibrary() {
   });
 }
 
-/* ===== Voice Deliveries با مدت زمان پاسخ ===== */
 function renderVoiceDeliveries() {
   const list = $("vdList"); if (!list) return; list.innerHTML = "";
   if (!State.voiceDeliveries.length) { list.innerHTML = '<div class="empty">هنوز ویسی پخش نشده است.</div>'; return; }
