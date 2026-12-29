@@ -1,4 +1,4 @@
-/* Study Monitor - student.js (پنل دانش‌آموز + WebRTC + Attendance + Voice + Quality) */
+/* Study Monitor - student.js (پنل دانش‌آموز + WebRTC + Attendance + Voice + Quality + Slots) */
 let activeStudent = null;
 let localVideoStream = null;
 let localAudioStream = null;
@@ -95,6 +95,46 @@ function renderStudentPanel() {
   renderStudentRequests();
   renderStudentAttendance();
   renderStudentVoiceList();
+  renderStudentSlots();
+}
+
+function renderStudentSlots() {
+  const list = $s("studentSlotsList"); if (!list) return; list.innerHTML = "";
+  const slots = State.mySlots || [];
+  if (!slots.length) { list.innerHTML = '<div class="empty">بازه‌ای برای کلاس شما تعریف نشده است.</div>'; return; }
+  const now = new Date();
+  const nowTime = now.toTimeString().slice(0,5);
+  slots.forEach(slot => {
+    const row = document.createElement("div"); row.className = "item";
+    const info = document.createElement("span");
+    const isActive = slot.start_time <= nowTime && slot.end_time >= nowTime;
+    info.textContent = `${slot.title} | ${slot.start_time} تا ${slot.end_time} | ${isActive ? "🟢 الان فعال" : "⚪ خارج از زمان"}`;
+    const btn = document.createElement("button");
+    btn.className = isActive ? "btn-on" : "secondary";
+    btn.textContent = isActive ? "🚪 ورود" : "غیرفعال";
+    btn.disabled = !isActive;
+    if (isActive) {
+      btn.onclick = async () => {
+        if (!State.myMedia || !State.myMedia.camera_allowed) {
+          alert("ابتدا درخواست دوربین مدیر را قبول کن.");
+          return;
+        }
+        if (localVideoStream) { alert("دوربین از قبل روشن است."); return; }
+        try {
+          const constraints = { video: getQualityConstraints(), audio: false };
+          localVideoStream = await navigator.mediaDevices.getUserMedia(constraints);
+          $s("localPreview").srcObject = localVideoStream;
+          $s("localPreview").hidden = false;
+          await apiS("/media-state/" + State.student.id, "PUT", { camera_live: true, mic_live: !!localAudioStream });
+          await restartStudentPC();
+          await loadStudentData();
+          startHeartbeat();
+        } catch (e) { alert("دسترسی به دوربین ممکن نشد: " + e.message); }
+      };
+    }
+    row.append(info, btn);
+    list.appendChild(row);
+  });
 }
 
 function renderStudentRequests() {
@@ -256,6 +296,31 @@ async function applyVideoQuality() {
   } catch (e) { console.error("quality change error", e); }
 }
 
+/* ===== گزارش مصرف اینترنت ===== */
+let lastBytesSent = 0;
+let lastBytesReceived = 0;
+
+function startTrafficReport() {
+  setInterval(async () => {
+    if (!studentPC) return;
+    try {
+      const stats = await studentPC.getStats();
+      let bytesSent = 0, bytesReceived = 0;
+      stats.forEach(report => {
+        if (report.type === "outbound-rtp" && report.bytesSent) bytesSent += report.bytesSent;
+        if (report.type === "inbound-rtp" && report.bytesReceived) bytesReceived += report.bytesReceived;
+      });
+      const deltaSent = bytesSent - lastBytesSent;
+      const deltaReceived = bytesReceived - lastBytesReceived;
+      if (deltaSent > 0 || deltaReceived > 0) {
+        lastBytesSent = bytesSent;
+        lastBytesReceived = bytesReceived;
+        await apiS("/traffic/report", "POST", { bytes_sent: deltaSent, bytes_received: deltaReceived });
+      }
+    } catch (e) { /* ignore */ }
+  }, 30000);
+}
+
 function initStudentPanel() {
   if (window.__studentEventsBound) return; window.__studentEventsBound = true;
   initStudentSocket();
@@ -320,4 +385,5 @@ function initStudentPanel() {
   loadStudentData();
   setInterval(loadStudentData, 15000);
   startHeartbeat();
+  startTrafficReport();
 }

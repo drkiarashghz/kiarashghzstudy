@@ -1,4 +1,4 @@
-/* Study Monitor - app.js (مدیر + API + Socket.IO + Attendance + Voice + Quality) */
+/* Study Monitor - app.js (مدیر + API + Socket.IO + Attendance + Voice + Quality + Traffic + Duration) */
 const API_BASE = "/api";
 const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 
@@ -12,7 +12,8 @@ const State = {
   currentPage: 0, pageSize: 16, liveClassFilter: "",
   hiddenTiles: new Set(), peerConnections: {}, remoteStreams: {}, audioElements: {}, socket: null,
   openSlots: new Set(),
-  displayQuality: localStorage.getItem("sm_display_quality") || "360"
+  displayQuality: localStorage.getItem("sm_display_quality") || "360",
+  trafficStats: null
 };
 
 let voiceRecorder = null, voiceChunks = [], voiceBlob = null, voiceBase64 = null, voiceMime = "audio/webm";
@@ -74,7 +75,7 @@ function logout() {
 }
 
 async function loadAllManagerData() {
-  await Promise.all([loadClasses(), loadStudents(), loadRequests(), loadMediaState(), loadTimeSlots(), loadAttendance(), loadVoiceLibrary(), loadVoiceDeliveries()]);
+  await Promise.all([loadClasses(), loadStudents(), loadRequests(), loadMediaState(), loadTimeSlots(), loadAttendance(), loadVoiceLibrary(), loadVoiceDeliveries(), loadTrafficStats()]);
   renderAllManager();
 }
 async function loadClasses() { State.classes = await api("/classes"); }
@@ -85,6 +86,7 @@ async function loadTimeSlots() { State.timeSlots = await api("/time-slots"); ren
 async function loadAttendance() { State.attendance = await api("/attendance"); renderAttendance(); renderTimeSlots(); }
 async function loadVoiceLibrary() { State.voiceLibrary = await api("/voice-library"); renderVoiceLibrary(); }
 async function loadVoiceDeliveries() { State.voiceDeliveries = await api("/voice-deliveries"); renderVoiceDeliveries(); }
+async function loadTrafficStats() { try { State.trafficStats = await api("/traffic/stats"); renderTrafficStats(); } catch (e) { console.error(e); } }
 
 function getMedia(studentId) { return State.mediaState[studentId] || { student_id: studentId, camera_allowed: false, microphone_allowed: false, camera_live: false, mic_live: false }; }
 function getAudioPref(studentId) { if (!State.audioPrefs[studentId]) State.audioPrefs[studentId] = { muted: false, volume: 1 }; return State.audioPrefs[studentId]; }
@@ -422,6 +424,7 @@ function renderVoiceLibrary() {
   });
 }
 
+/* ===== Voice Deliveries با مدت زمان پاسخ ===== */
 function renderVoiceDeliveries() {
   const list = $("vdList"); if (!list) return; list.innerHTML = "";
   if (!State.voiceDeliveries.length) { list.innerHTML = '<div class="empty">هنوز ویسی پخش نشده است.</div>'; return; }
@@ -434,7 +437,13 @@ function renderVoiceDeliveries() {
     const meta = document.createElement("div"); meta.className = "hint";
     const played = vd.played_at ? new Date(vd.played_at).toLocaleString("fa-IR") : "پخش نشده";
     const answered = vd.answered_at ? new Date(vd.answered_at).toLocaleString("fa-IR") : "جواب نداده";
-    meta.textContent = `پخش: ${played} | پاسخ: ${answered}`;
+    let durationText = "";
+    if (vd.answered_at && vd.played_at) {
+      const diffMs = new Date(vd.answered_at) - new Date(vd.played_at);
+      const diffMin = Math.round(diffMs / 60000);
+      durationText = ` | مدت پاسخ: ${diffMin} دقیقه`;
+    }
+    meta.textContent = `پخش: ${played} | پاسخ: ${answered}${durationText}`;
     item.appendChild(meta); list.appendChild(item);
   });
 }
@@ -460,7 +469,12 @@ function escapeHtml(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c
 
 function initManagerEvents() {
   if (window.__managerEventsBound) return; window.__managerEventsBound = true;
-  document.querySelectorAll(".nav-button").forEach(b => b.addEventListener("click", () => { document.querySelectorAll(".section").forEach(s => s.classList.remove("active")); document.querySelectorAll(".nav-button").forEach(x => x.classList.remove("selected")); const p = $(b.dataset.page); if (p) p.classList.add("active"); b.classList.add("selected"); }));
+  document.querySelectorAll(".nav-button").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
+    document.querySelectorAll(".nav-button").forEach(x => x.classList.remove("selected"));
+    const p = $(b.dataset.page); if (p) p.classList.add("active"); b.classList.add("selected");
+    if (b.dataset.page === "traffic") loadTrafficStats();
+  }));
   $("createClass").addEventListener("click", async () => { const name = $("className").value.trim(); if (!name) return alert("نام کلاس را وارد کنید."); try { await api("/classes", "POST", { name }); $("className").value = ""; await loadClasses(); renderClasses(); } catch (e) { alert(e.message); } });
   $("saveClassEdit").addEventListener("click", async () => { if (!State.editingClassId) return; const name = $("editClassName").value.trim(); try { await api("/classes/" + State.editingClassId, "PUT", { name }); await loadClasses(); await loadStudents(); closeClassEditor(); renderAllManager(); } catch (e) { alert(e.message); } });
   $("cancelClassEdit").addEventListener("click", closeClassEditor);
@@ -518,10 +532,24 @@ function initManagerEvents() {
   $("logoutButton").addEventListener("click", logout);
 }
 
+function renderTrafficStats() {
+  const list = $("trafficList"); if (!list) return; list.innerHTML = "";
+  const data = State.trafficStats;
+  if (!data || !data.rows || !data.rows.length) { list.innerHTML = '<div class="empty">هنوز مصرفی ثبت نشده است.</div>'; return; }
+  data.rows.forEach(r => {
+    const div = document.createElement("div"); div.className = "item";
+    div.textContent = `${r.student_name} | ارسال: ${r.mb_sent} MB | دریافت: ${r.mb_received} MB`;
+    list.appendChild(div);
+  });
+  const totalEl = $("trafficManagerTotal");
+  if (totalEl) totalEl.textContent = `مجموع ارسال دانش‌آموزان: ${data.total_sent} MB | مجموع دریافت مدیر: ${data.total_received} MB`;
+}
+
 function renderAllManager() {
   renderClasses(); renderStudents(); renderRequests(); populateLiveClassFilter(); populateSlotClassSelect();
   renderVideos(); renderAudioList(); renderTimeSlots(); renderAttendance(); updateStats();
   renderVoiceLibrary(); renderVoiceDeliveries(); populateVoiceTargets(); initVoiceUI();
+  if (State.trafficStats) renderTrafficStats();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {

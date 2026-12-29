@@ -40,6 +40,7 @@
     <button class="nav-button" data-page="audio">🎤 صدای زنده</button>
     <button class="nav-button" data-page="attendance">📋 حضور و غیاب</button>
     <button class="nav-button" data-page="voice">🎤 کتابخانه ویس</button>
+    <button class="nav-button" data-page="traffic">📊 مصرف اینترنت</button>
   </nav>
 </aside>
 <main>
@@ -143,7 +144,7 @@
     <label class="hint">کیفیت نمایش:</label>
     <select id="displayQualitySelect">
       <option value="144">۱۴۴p (کوچک)</option>
-      <option value="360" selected>۳۶۰p (متعادل)</option>
+      <option value="360" selected>۳۶۰p (متوسط)</option>
       <option value="480">۴۸۰p (بزرگ)</option>
     </select>
     <button class="secondary" id="refreshLiveButton">به‌روزرسانی وضعیت</button>
@@ -224,6 +225,19 @@
     <div id="vdList"></div>
   </div>
 </section>
+
+<section id="traffic" class="section">
+  <h2>📊 مصرف اینترنت</h2>
+  <div class="notice">مصرف اینترنت امروز هر دانش‌آموز و مصرف کل مدیر (مجموع دریافت‌ها).</div>
+  <div class="card">
+    <h3>مصرف دانش‌آموزان (امروز)</h3>
+    <div id="trafficList"></div>
+  </div>
+  <div class="card">
+    <h3>مجموع مصرف مدیر</h3>
+    <div id="trafficManagerTotal" class="hint"></div>
+  </div>
+</section>
 </main>
 </div>
 </div>
@@ -299,6 +313,12 @@
     </div>
   </div>
   <video id="localPreview" class="local-preview" autoplay muted playsinline hidden></video>
+
+  <div class="card" style="margin-top:14px">
+    <h3>🚪 ورود به بازه‌های کلاس</h3>
+    <div class="notice">برای ورود، بازه باید در زمان فعال خودش باشه. با کلیک روی «ورود»، دوربین روشن می‌شه.</div>
+    <div id="studentSlotsList"></div>
+  </div>
 </section>
 
 <section id="srequests" class="student-section">
