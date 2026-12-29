@@ -139,9 +139,7 @@ function renderStudentVoiceList() {
     audio.style.width = "100%";
     audio.onplay = async () => {
       try { await apiS("/voice-deliveries/" + vd.id + "/played", "POST", {}); } catch (e) {}
-      if (!autoPlayAllowed) {
-        autoPlayAllowed = true;
-      }
+      if (!autoPlayAllowed) autoPlayAllowed = true;
     };
     item.appendChild(audio);
 
@@ -162,7 +160,6 @@ function renderStudentVoiceList() {
     list.appendChild(item);
   });
 
-  /* پخش خودکار آخرین ویس پخش نشده اگه autoPlayAllowed */
   if (autoPlayAllowed) {
     const unplayed = my.find(v => !v.played_at);
     if (unplayed) {
@@ -214,7 +211,7 @@ async function detectFace() {
 async function sendHeartbeat() {
   if (!State.student) return;
   const now = Date.now();
-  if (now - lastHeartbeatSent < 240000) return;
+  if (now - lastHeartbeatSent < 110000) return; /* حداقل ۱۱۰ ثانیه فاصله (برای heartbeat ۲ دقیقه) */
   lastHeartbeatSent = now;
   let faceOk = false;
   if (localVideoStream) faceOk = await detectFace();
@@ -224,7 +221,7 @@ async function sendHeartbeat() {
 function startHeartbeat() {
   if (heartbeatTimer) return;
   sendHeartbeat();
-  heartbeatTimer = setInterval(sendHeartbeat, 300000);
+  heartbeatTimer = setInterval(sendHeartbeat, 120000); /* هر ۲ دقیقه */
 }
 
 function stopHeartbeat() {
