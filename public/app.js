@@ -1,4 +1,4 @@
-/* Study Monitor - app.js (مدیر + API + Socket.IO + Attendance + Voice) */
+/* Study Monitor - app.js (مدیر + API + Socket.IO + Attendance + Voice + Quality) */
 const API_BASE = "/api";
 const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 
@@ -11,7 +11,8 @@ const State = {
   audioPrefs: JSON.parse(localStorage.getItem("sm_audio_prefs") || "{}"),
   currentPage: 0, pageSize: 16, liveClassFilter: "",
   hiddenTiles: new Set(), peerConnections: {}, remoteStreams: {}, audioElements: {}, socket: null,
-  openSlots: new Set()
+  openSlots: new Set(),
+  displayQuality: localStorage.getItem("sm_display_quality") || "360"
 };
 
 let voiceRecorder = null, voiceChunks = [], voiceBlob = null, voiceBase64 = null, voiceMime = "audio/webm";
@@ -255,7 +256,10 @@ function renderVideos() {
     }
     const stream = State.remoteStreams[student.id];
     if (stream && stream.getVideoTracks().length > 0) {
-      const v = document.createElement("video"); v.autoplay = true; v.playsInline = true; v.muted = true; v.srcObject = stream; tile.appendChild(v);
+      const v = document.createElement("video"); v.autoplay = true; v.playsInline = true; v.muted = true; v.srcObject = stream;
+      const q = State.displayQuality;
+      v.style.width = q === "144" ? "120px" : q === "480" ? "320px" : "200px";
+      tile.appendChild(v);
       const label = document.createElement("div"); label.className = "tile-label"; label.textContent = student.name; tile.appendChild(label);
       const hideBtn = document.createElement("button"); hideBtn.className = "tile-hide-btn"; hideBtn.textContent = "مخفی کردن"; hideBtn.onclick = () => { State.hiddenTiles.add(student.id); renderVideos(); }; tile.appendChild(hideBtn);
     } else {
@@ -297,11 +301,10 @@ function updateStats() {
   if (lc) lc.textContent = State.students.filter(s => { const m = getMedia(s.id); return m.camera_live || m.mic_live; }).length;
 }
 
-/* ===== Time Slots با جزئیات حضوری (roll down) ===== */
+/* ===== Time Slots با جزئیات حضوری ===== */
 function renderTimeSlots() {
   const list = $("slotList"); if (!list) return; list.innerHTML = "";
   if (!State.timeSlots.length) { list.innerHTML = '<div class="empty">هنوز بازه‌ای تعریف نشده است.</div>'; return; }
-
   State.timeSlots.forEach(slot => {
     const row = document.createElement("div"); row.className = "item"; row.style.flexDirection = "column"; row.style.alignItems = "stretch";
     const header = document.createElement("div"); header.style.display = "flex"; header.style.justifyContent = "space-between"; header.style.gap = "12px"; header.style.flexWrap = "wrap"; header.style.alignItems = "center";
@@ -313,29 +316,19 @@ function renderTimeSlots() {
     const delBtn = document.createElement("button"); delBtn.className = "danger"; delBtn.textContent = "حذف";
     delBtn.onclick = async () => { if (!confirm("حذف بازه «" + slot.title + "»؟")) return; try { await api("/time-slots/" + slot.id, "DELETE"); await loadTimeSlots(); } catch (e) { alert(e.message); } };
     const detailBtn = document.createElement("button"); detailBtn.className = "secondary"; detailBtn.textContent = "📊";
-    detailBtn.onclick = () => {
-      if (State.openSlots.has(slot.id)) State.openSlots.delete(slot.id);
-      else State.openSlots.add(slot.id);
-      renderTimeSlots();
-    };
+    detailBtn.onclick = () => { if (State.openSlots.has(slot.id)) State.openSlots.delete(slot.id); else State.openSlots.add(slot.id); renderTimeSlots(); };
     actions.append(toggleBtn, delBtn, detailBtn);
-    header.append(info, actions);
-    row.appendChild(header);
-
+    header.append(info, actions); row.appendChild(header);
     if (State.openSlots.has(slot.id)) {
       const attBox = document.createElement("div");
       attBox.style.marginTop = "10px"; attBox.style.padding = "10px"; attBox.style.background = "#f8fafc"; attBox.style.border = "1px solid #e2e8f0"; attBox.style.borderRadius = "9px";
-
       const classStudents = State.students.filter(s => s.class_id === slot.class_id);
-      if (!classStudents.length) {
-        attBox.innerHTML = '<div class="hint">دانش‌آموزی تو این کلاس نیست.</div>';
-      } else {
+      if (!classStudents.length) { attBox.innerHTML = '<div class="hint">دانش‌آموزی تو این کلاس نیست.</div>'; }
+      else {
         classStudents.forEach(st => {
-          const att = State.attendance.find(a => a.time_slot_id === slot.id && a.student_id === st.id && a.date === slot.date);
+          const att = State.attendance.find(a => a.time_slot_id === slot.id && a.student_id === st.id);
           const line = document.createElement("div");
-          line.style.padding = "6px 0";
-          line.style.borderBottom = "1px dashed #e2e8f0";
-          line.style.fontSize = "13px";
+          line.style.padding = "6px 0"; line.style.borderBottom = "1px dashed #e2e8f0"; line.style.fontSize = "13px";
           if (att) {
             const pct = typeof att.presence_percent === "number" ? att.presence_percent : 0;
             const statusFa = att.status === "present" ? "حاضر" : att.status === "late" ? "تأخیر" : att.status === "absent" ? "غایب" : att.status;
@@ -425,8 +418,7 @@ function renderVoiceLibrary() {
     toggleBtn.onclick = async () => { try { await api("/voice-library/" + vl.id, "PUT", { active: !vl.active }); await loadVoiceLibrary(); } catch (e) { alert(e.message); } };
     const delBtn = document.createElement("button"); delBtn.className = "danger"; delBtn.textContent = "حذف";
     delBtn.onclick = async () => { if (!confirm("حذف ویس؟")) return; try { await api("/voice-library/" + vl.id, "DELETE"); await loadVoiceLibrary(); } catch (e) { alert(e.message); } };
-    item.append(toggleBtn, delBtn);
-    list.appendChild(item);
+    item.append(toggleBtn, delBtn); list.appendChild(item);
   });
 }
 
@@ -443,8 +435,7 @@ function renderVoiceDeliveries() {
     const played = vd.played_at ? new Date(vd.played_at).toLocaleString("fa-IR") : "پخش نشده";
     const answered = vd.answered_at ? new Date(vd.answered_at).toLocaleString("fa-IR") : "جواب نداده";
     meta.textContent = `پخش: ${played} | پاسخ: ${answered}`;
-    item.appendChild(meta);
-    list.appendChild(item);
+    item.appendChild(meta); list.appendChild(item);
   });
 }
 
@@ -485,6 +476,17 @@ function initManagerEvents() {
   $("refreshLiveButton").addEventListener("click", loadMediaState);
   $("previousPage").addEventListener("click", () => { if (State.currentPage > 0) { State.currentPage--; renderVideos(); } });
   $("nextPage").addEventListener("click", () => { const list = getFilteredStudentsForLive(); const total = Math.max(1, Math.ceil(list.length / State.pageSize)); if (State.currentPage < total - 1) { State.currentPage++; renderVideos(); } });
+
+  const qSel = $("displayQualitySelect");
+  if (qSel) {
+    qSel.value = State.displayQuality;
+    qSel.addEventListener("change", () => {
+      State.displayQuality = qSel.value;
+      localStorage.setItem("sm_display_quality", State.displayQuality);
+      renderVideos();
+    });
+  }
+
   $("createSlot").addEventListener("click", async () => {
     const payload = { class_id: $("slotClassSelect").value, title: $("slotTitle").value.trim(), start_time: $("slotStart").value, end_time: $("slotEnd").value, date: $("slotDate").value || null, repeat_daily: $("slotRepeatDaily").checked, late_threshold: parseInt($("slotLateThreshold").value) || 10, min_presence_percent: parseInt($("slotMinPresence").value) || 70 };
     if (!payload.class_id || !payload.title || !payload.start_time || !payload.end_time) return alert("همه فیلدها لازم است.");

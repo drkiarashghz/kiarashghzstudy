@@ -140,6 +140,12 @@
   <div class="live-toolbar">
     <label class="hint">انتخاب کلاس برای نظارت:</label>
     <select id="liveClassFilter"><option value="">همه کلاس‌ها</option></select>
+    <label class="hint">کیفیت نمایش:</label>
+    <select id="displayQualitySelect">
+      <option value="144">۱۴۴p (کوچک)</option>
+      <option value="360" selected>۳۶۰p (متعادل)</option>
+      <option value="480">۴۸۰p (بزرگ)</option>
+    </select>
     <button class="secondary" id="refreshLiveButton">به‌روزرسانی وضعیت</button>
   </div>
   <div class="videos" id="videos"></div>
@@ -270,6 +276,12 @@
     <div class="media-box">
       <h4>📷 دوربین</h4>
       <div class="state" id="cameraStateText">وضعیت: غیرفعال</div>
+      <div class="hint" style="margin-bottom:8px">کیفیت ارسال تصویر:</div>
+      <select id="videoQualitySelect" style="margin-bottom:10px">
+        <option value="144">۱۴۴p (کم‌مصرف)</option>
+        <option value="360" selected>۳۶۰p (متعادل)</option>
+        <option value="480">۴۸۰p (باکیفیت)</option>
+      </select>
       <div class="buttons">
         <button class="btn-on" id="startCameraButton" disabled>شروع ارسال تصویر</button>
         <button class="btn-off" id="stopCameraButton" disabled>توقف ارسال تصویر</button>

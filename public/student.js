@@ -1,4 +1,4 @@
-/* Study Monitor - student.js (پنل دانش‌آموز + WebRTC + Attendance + Voice) */
+/* Study Monitor - student.js (پنل دانش‌آموز + WebRTC + Attendance + Voice + Quality) */
 let activeStudent = null;
 let localVideoStream = null;
 let localAudioStream = null;
@@ -9,6 +9,7 @@ let heartbeatTimer = null;
 let faceModelsLoaded = false;
 let lastHeartbeatSent = 0;
 let autoPlayAllowed = false;
+let videoQuality = localStorage.getItem("sm_video_quality") || "360";
 
 const $s = id => document.getElementById(id);
 
@@ -83,7 +84,6 @@ function renderStudentPanel() {
   $s("stopMicButton").disabled = !m.mic_live;
   $s("micHelp").textContent = m.microphone_allowed ? (m.mic_live ? "میکروفون در حال ارسال زنده است." : "می‌توانی ارسال صدا را شروع کنی.") : "برای فعال‌سازی، ابتدا درخواست میکروفون مدیر را قبول کن.";
 
-  /* داشبورد خلاصه */
   const att = State.myAttendance || [];
   const totalPct = att.length ? Math.round(att.reduce((s, a) => s + (a.presence_percent || 0), 0) / att.length) : 0;
   const curPct = att.length ? (att[0].presence_percent || 0) : 0;
@@ -238,12 +238,29 @@ function stopHeartbeat() {
   if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
 }
 
+function getQualityConstraints() {
+  if (videoQuality === "144") return { width: 160, height: 120, frameRate: 10 };
+  if (videoQuality === "480") return { width: 640, height: 480, frameRate: 20 };
+  return { width: 480, height: 360, frameRate: 15 };
+}
+
+async function applyVideoQuality() {
+  if (!localVideoStream) return;
+  try {
+    const constraints = { video: getQualityConstraints(), audio: false };
+    const newStream = await navigator.mediaDevices.getUserMedia(constraints);
+    if (localVideoStream) localVideoStream.getTracks().forEach(t => t.stop());
+    localVideoStream = newStream;
+    $s("localPreview").srcObject = localVideoStream;
+    await restartStudentPC();
+  } catch (e) { console.error("quality change error", e); }
+}
+
 function initStudentPanel() {
   if (window.__studentEventsBound) return; window.__studentEventsBound = true;
   initStudentSocket();
   loadFaceModels();
 
-  /* منوی دانش‌آموز */
   document.querySelectorAll(".student-nav-button").forEach(b => {
     b.addEventListener("click", () => {
       document.querySelectorAll(".student-section").forEach(s => s.classList.remove("active"));
@@ -256,9 +273,20 @@ function initStudentPanel() {
 
   $s("studentLogoutButton").addEventListener("click", logout);
 
+  const qSel = $s("videoQualitySelect");
+  if (qSel) {
+    qSel.value = videoQuality;
+    qSel.addEventListener("change", async () => {
+      videoQuality = qSel.value;
+      localStorage.setItem("sm_video_quality", videoQuality);
+      await applyVideoQuality();
+    });
+  }
+
   $s("startCameraButton").addEventListener("click", async () => {
     try {
-      localVideoStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      const constraints = { video: getQualityConstraints(), audio: false };
+      localVideoStream = await navigator.mediaDevices.getUserMedia(constraints);
       $s("localPreview").srcObject = localVideoStream;
       $s("localPreview").hidden = false;
       await apiS("/media-state/" + State.student.id, "PUT", { camera_live: true, mic_live: !!localAudioStream });
