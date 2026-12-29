@@ -87,3 +87,8 @@ input,select{width:100%;padding:12px;margin:8px 0;border:1px solid #cbd5e1;borde
 .audio-row input[type=range]{width:120px;margin:0;padding:0}
 @media(max-width:750px){.student-tools,.form-grid,.media-controls,.account-grid{grid-template-columns:1fr}}
 @media(max-width:750px){.layout{display:block}aside{width:100%}main{padding:15px}.stats{grid-template-columns:1fr}.videos{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* ===== پنل دانش‌آموز (طبقه‌بندی) ===== */
+.student-section { display: none; }
+.student-section.active { display: block; }
+.student-nav-button { display: block; width: 100%; text-align: right; background: #334155; color: #fff; border: 0; padding: 13px; margin: 8px 0; border-radius: 8px; cursor: pointer; }
+.student-nav-button.selected { background: #2563eb; }

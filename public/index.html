@@ -232,57 +232,79 @@
   <span class="status-pill off" id="statusCamera"><span class="dot"></span> دوربین: غیرفعال</span>
   <span class="status-pill off" id="statusMic"><span class="dot"></span> میکروفون: غیرفعال</span>
 </div>
+<div class="layout">
+<aside>
+  <h3>پنل من</h3>
+  <nav>
+    <button class="student-nav-button selected" data-spage="sdashboard">🏠 داشبورد</button>
+    <button class="student-nav-button" data-spage="smedia">📷 دوربین و میکروفون</button>
+    <button class="student-nav-button" data-spage="srequests">📨 درخواست‌ها</button>
+    <button class="student-nav-button" data-spage="sattendance">📋 حضور و غیاب</button>
+    <button class="student-nav-button" data-spage="svoice">🎤 پیام‌های صوتی</button>
+  </nav>
+</aside>
 <main>
-  <div class="card">
-    <h2>خوش آمدی!</h2>
-    <div class="account-grid">
-      <div class="account-row"><div class="label">نام</div><div class="value" id="studentAccountName">—</div></div>
-      <div class="account-row"><div class="label">نام کاربری</div><div class="value" id="studentAccountUsername">—</div></div>
-      <div class="account-row"><div class="label">کلاس</div><div class="value" id="studentClassLabel">—</div></div>
-      <div class="account-row"><div class="label">وضعیت مجوزها</div><div class="value" id="studentPermissionSummary">—</div></div>
-    </div>
+<section id="sdashboard" class="student-section active">
+  <h2>خوش آمدی!</h2>
+  <div class="account-grid">
+    <div class="account-row"><div class="label">نام</div><div class="value" id="studentAccountName">—</div></div>
+    <div class="account-row"><div class="label">نام کاربری</div><div class="value" id="studentAccountUsername">—</div></div>
+    <div class="account-row"><div class="label">کلاس</div><div class="value" id="studentClassLabel">—</div></div>
+    <div class="account-row"><div class="label">وضعیت مجوزها</div><div class="value" id="studentPermissionSummary">—</div></div>
   </div>
-  <div class="card">
-    <h3>کنترل ارسال تصویر و صدا</h3>
-    <div class="notice">
-      فعال‌سازی فقط با تصمیم خودت و پس از قبول درخواست مدیر انجام می‌شود. مدیر نمی‌تواند مخفیانه دوربین یا میکروفون را روشن کند.
-      هیچ تصویر یا صدایی ذخیره نمی‌شود.
-    </div>
-    <div class="media-controls">
-      <div class="media-box">
-        <h4>📷 دوربین</h4>
-        <div class="state" id="cameraStateText">وضعیت: غیرفعال</div>
-        <div class="buttons">
-          <button class="btn-on" id="startCameraButton" disabled>شروع ارسال تصویر</button>
-          <button class="btn-off" id="stopCameraButton" disabled>توقف ارسال تصویر</button>
-        </div>
-        <div class="hint" id="cameraHelp">برای فعال‌سازی، ابتدا درخواست مدیر را قبول کن.</div>
+  <div class="stats" style="margin-top:14px">
+    <div class="card">درصد حضور کل<div class="number" id="sdashPresenceTotal">۰٪</div></div>
+    <div class="card">درصد جلسه فعلی<div class="number" id="sdashPresenceCurrent">۰٪</div></div>
+    <div class="card">پیام‌های جدید<div class="number" id="sdashNewVoices">۰</div></div>
+  </div>
+  <div class="notice" style="margin-top:14px">برای فعال‌سازی دوربین یا میکروفون، از منوی سمت راست به بخش «📷 دوربین و میکروفون» برو.</div>
+</section>
+
+<section id="smedia" class="student-section">
+  <h2>📷 کنترل ارسال تصویر و صدا</h2>
+  <div class="notice">
+    فعال‌سازی فقط با تصمیم خودت و پس از قبول درخواست مدیر انجام می‌شود. مدیر نمی‌تواند مخفیانه دوربین یا میکروفون را روشن کند.
+    هیچ تصویر یا صدایی ذخیره نمی‌شود.
+  </div>
+  <div class="media-controls">
+    <div class="media-box">
+      <h4>📷 دوربین</h4>
+      <div class="state" id="cameraStateText">وضعیت: غیرفعال</div>
+      <div class="buttons">
+        <button class="btn-on" id="startCameraButton" disabled>شروع ارسال تصویر</button>
+        <button class="btn-off" id="stopCameraButton" disabled>توقف ارسال تصویر</button>
       </div>
-      <div class="media-box">
-        <h4>🎤 میکروفون</h4>
-        <div class="state" id="micStateText">وضعیت: غیرفعال</div>
-        <div class="buttons">
-          <button class="btn-on" id="startMicButton" disabled>شروع ارسال صدا</button>
-          <button class="btn-off" id="stopMicButton" disabled>توقف ارسال صدا</button>
-        </div>
-        <div class="hint" id="micHelp">برای فعال‌سازی، ابتدا درخواست میکروفون مدیر را قبول کن.</div>
-      </div>
+      <div class="hint" id="cameraHelp">برای فعال‌سازی، ابتدا درخواست مدیر را قبول کن.</div>
     </div>
-    <video id="localPreview" class="local-preview" autoplay muted playsinline hidden></video>
+    <div class="media-box">
+      <h4>🎤 میکروفون</h4>
+      <div class="state" id="micStateText">وضعیت: غیرفعال</div>
+      <div class="buttons">
+        <button class="btn-on" id="startMicButton" disabled>شروع ارسال صدا</button>
+        <button class="btn-off" id="stopMicButton" disabled>توقف ارسال صدا</button>
+      </div>
+      <div class="hint" id="micHelp">برای فعال‌سازی، ابتدا درخواست میکروفون مدیر را قبول کن.</div>
+    </div>
   </div>
-  <div class="card">
-    <h3>📨 درخواست‌های مدیر</h3>
-    <div id="studentRequestList"></div>
-  </div>
-  <div class="card">
-    <h3>📋 حضور و غیاب من</h3>
-    <div id="studentAttendanceList"></div>
-  </div>
-  <div class="card">
-    <h3>🎤 پیام‌های صوتی مدیر</h3>
-    <div id="studentVoiceList"></div>
-  </div>
+  <video id="localPreview" class="local-preview" autoplay muted playsinline hidden></video>
+</section>
+
+<section id="srequests" class="student-section">
+  <h2>📨 درخواست‌های مدیر</h2>
+  <div id="studentRequestList"></div>
+</section>
+
+<section id="sattendance" class="student-section">
+  <h2>📋 حضور و غیاب من</h2>
+  <div id="studentAttendanceList"></div>
+</section>
+
+<section id="svoice" class="student-section">
+  <h2>🎤 پیام‌های صوتی مدیر</h2>
+  <div id="studentVoiceList"></div>
+</section>
 </main>
+</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.min.js"></script>

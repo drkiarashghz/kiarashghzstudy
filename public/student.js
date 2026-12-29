@@ -82,6 +82,16 @@ function renderStudentPanel() {
   $s("startMicButton").disabled = !m.microphone_allowed || m.mic_live;
   $s("stopMicButton").disabled = !m.mic_live;
   $s("micHelp").textContent = m.microphone_allowed ? (m.mic_live ? "میکروفون در حال ارسال زنده است." : "می‌توانی ارسال صدا را شروع کنی.") : "برای فعال‌سازی، ابتدا درخواست میکروفون مدیر را قبول کن.";
+
+  /* داشبورد خلاصه */
+  const att = State.myAttendance || [];
+  const totalPct = att.length ? Math.round(att.reduce((s, a) => s + (a.presence_percent || 0), 0) / att.length) : 0;
+  const curPct = att.length ? (att[0].presence_percent || 0) : 0;
+  const newVoices = (State.myVoiceDeliveries || []).filter(v => !v.answered_at).length;
+  if ($s("sdashPresenceTotal")) $s("sdashPresenceTotal").textContent = totalPct + "٪";
+  if ($s("sdashPresenceCurrent")) $s("sdashPresenceCurrent").textContent = curPct + "٪";
+  if ($s("sdashNewVoices")) $s("sdashNewVoices").textContent = newVoices;
+
   renderStudentRequests();
   renderStudentAttendance();
   renderStudentVoiceList();
@@ -211,7 +221,7 @@ async function detectFace() {
 async function sendHeartbeat() {
   if (!State.student) return;
   const now = Date.now();
-  if (now - lastHeartbeatSent < 110000) return; /* حداقل ۱۱۰ ثانیه فاصله (برای heartbeat ۲ دقیقه) */
+  if (now - lastHeartbeatSent < 110000) return;
   lastHeartbeatSent = now;
   let faceOk = false;
   if (localVideoStream) faceOk = await detectFace();
@@ -221,7 +231,7 @@ async function sendHeartbeat() {
 function startHeartbeat() {
   if (heartbeatTimer) return;
   sendHeartbeat();
-  heartbeatTimer = setInterval(sendHeartbeat, 120000); /* هر ۲ دقیقه */
+  heartbeatTimer = setInterval(sendHeartbeat, 120000);
 }
 
 function stopHeartbeat() {
@@ -232,6 +242,17 @@ function initStudentPanel() {
   if (window.__studentEventsBound) return; window.__studentEventsBound = true;
   initStudentSocket();
   loadFaceModels();
+
+  /* منوی دانش‌آموز */
+  document.querySelectorAll(".student-nav-button").forEach(b => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll(".student-section").forEach(s => s.classList.remove("active"));
+      document.querySelectorAll(".student-nav-button").forEach(x => x.classList.remove("selected"));
+      const p = $s(b.dataset.spage);
+      if (p) p.classList.add("active");
+      b.classList.add("selected");
+    });
+  });
 
   $s("studentLogoutButton").addEventListener("click", logout);
 
