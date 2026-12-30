@@ -9,6 +9,9 @@ require("dotenv").config();
 const db = require("./db");
 const { signToken, authMiddleware, requireManager } = require("./auth");
 
+const ADMIN_USER = process.env.ADMIN_USER || "admin";
+const ADMIN_PASS = process.env.ADMIN_PASS || "123456";
+
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
@@ -50,9 +53,9 @@ app.post("/api/login", async (req, res) => {
   try {
     const { username, password } = req.body;
     if(!username || !password) return res.status(400).json({ error: "نام کاربری و رمز لازم است." });
-    if(username === "admin"){
-      if(password !== "123456") return res.status(401).json({ error: "رمز مدیر اشتباه است." });
-      const token = signToken({ role: "manager", username: "admin" });
+    if(username === ADMIN_USER){
+      if(password !== ADMIN_PASS) return res.status(401).json({ error: "رمز مدیر اشتباه است." });
+      const token = signToken({ role: "manager", username: ADMIN_USER });
       return res.json({ token, role: "manager", name: "مدیر" });
     }
     const result = await db.query("SELECT * FROM students WHERE username = $1", [username]);
