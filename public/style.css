@@ -29,7 +29,7 @@ input,select{width:100%;padding:12px;margin:8px 0;border:1px solid #cbd5e1;borde
 .empty{color:#64748b;padding:15px}
 .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px;background:linear-gradient(135deg,#172554,#2563eb)}
 .login-card{width:min(440px,100%);background:#fff;padding:26px;border-radius:16px;box-shadow:0 12px 40px #0003}
-.login-card h1{margin-top:0;color:#172554;font-size:20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.login-card h1{margin-top:0;color:#172554;font-size:20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center}
 .login-card .action{width:100%;margin-top:10px}
 .hint{font-size:13px;color:#64748b;line-height:1.9}
 .notice{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;padding:12px;border-radius:9px;line-height:1.8;margin:12px 0}
@@ -95,3 +95,4 @@ input,select{width:100%;padding:12px;margin:8px 0;border:1px solid #cbd5e1;borde
 
 /* ===== لوگوی سایت ===== */
 .site-logo { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; }
+.header-brand { display: inline-flex; align-items: center; gap: 10px; }
