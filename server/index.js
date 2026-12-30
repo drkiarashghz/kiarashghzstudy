@@ -15,6 +15,15 @@ const io = new Server(server, { cors: { origin: "*" } });
 
 app.use(cors());
 app.use(express.json({ limit: "10mb" }));
+
+/* ===== غیرفعال کردن کش برای فایل‌های استاتیک ===== */
+app.use((req, res, next) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  next();
+});
+
 app.use(express.static(path.join(__dirname, "..", "public")));
 
 /* ===== توابع کمکی ===== */
