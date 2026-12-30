@@ -35,6 +35,13 @@ function initStudentSocket() {
   studentSocket.on("request:update", () => loadStudentData());
   studentSocket.on("media:update", () => loadStudentData());
   studentSocket.on("voice:new", async () => { await loadStudentVoiceDeliveries(); });
+
+  studentSocket.on("manager:ready", async () => {
+    if (localVideoStream || localAudioStream) {
+      console.log("manager ready → restarting PC");
+      await restartStudentPC();
+    }
+  });
 }
 
 async function loadStudentData() {
@@ -119,7 +126,6 @@ function renderStudentSlots() {
           alert("ابتدا درخواست دوربین مدیر را قبول کن.");
           return;
         }
-        /* نمایش صفحه کنترل ارسال */
         document.querySelectorAll(".student-section").forEach(s => s.classList.remove("active"));
         document.querySelectorAll(".student-nav-button").forEach(x => x.classList.remove("selected"));
         $s("smedia-active").classList.add("active");

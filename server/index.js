@@ -147,11 +147,9 @@ app.post("/api/attendance/heartbeat", authMiddleware, async (req, res) => {
     const nowTime = getNowTimeTehran();
     const s = await db.query("SELECT class_id FROM students WHERE id = $1", [studentId]); const classId = s.rows[0]?.class_id;
     if(!classId) return res.json({ ok: false, reason: "no_class" });
-
     const slots = await db.query(`SELECT * FROM time_slots WHERE class_id = $1 AND active = TRUE AND (repeat_daily = TRUE OR date = $2) AND start_time <= $3 AND end_time >= $3 ORDER BY id DESC LIMIT 1`, [classId, today, nowTime]);
     if(!slots.rows.length) return res.json({ ok: false, reason: "no_active_slot" });
     const slot = slots.rows[0];
-
     let att = await db.query("SELECT * FROM attendance WHERE time_slot_id = $1 AND student_id = $2 AND date = $3", [slot.id, studentId, today]);
     let attendance;
     if(!att.rows.length){
@@ -165,7 +163,6 @@ app.post("/api/attendance/heartbeat", authMiddleware, async (req, res) => {
       const upd = await db.query(`UPDATE attendance SET last_seen_at = $1, total_seconds = $2, face_detected = $3 WHERE id = $4 RETURNING *`, [now, newTotal, !!face_detected, attendance.id]);
       attendance = upd.rows[0];
     }
-
     const slotStart = slot.start_time;
     const firstSeenTime = attendance.first_seen_at ? new Date(attendance.first_seen_at).toLocaleTimeString("en-GB", { timeZone: "Asia/Tehran", hour: "2-digit", minute: "2-digit" }) : nowTime;
     let status = "present";
@@ -173,11 +170,7 @@ app.post("/api/attendance/heartbeat", authMiddleware, async (req, res) => {
     if(attendance.total_seconds < ((slot.min_presence_percent || 70) / 100) * durationSeconds(slot.start_time, slot.end_time)) status = "absent";
     if(attendance.manual_override) status = attendance.status;
     await db.query("UPDATE attendance SET status = $1 WHERE id = $2", [status, attendance.id]);
-
-    if(face_detected){
-      await maybeScheduleVoice(studentId, classId, slot, today);
-    }
-
+    if(face_detected){ await maybeScheduleVoice(studentId, classId, slot, today); }
     res.json({ ok: true, attendance: Object.assign({}, attendance, { status }) });
   } catch(e){ console.error("heartbeat error", e); res.status(500).json({ error: "خطای سرور" }); }
 });
@@ -197,104 +190,43 @@ async function maybeScheduleVoice(studentId, classId, slot, today){
     const nowSec = nh*3600 + nm*60;
     const oneThirdStart = startSec + (dur * 2 / 3);
     if(nowSec < oneThirdStart) return;
-
-    const voices = await db.query(`
-      SELECT * FROM voice_library
-      WHERE active = TRUE
-        AND (target_student_id = $1 OR (target_student_id IS NULL AND target_class_id = $2) OR (target_student_id IS NULL AND target_class_id IS NULL))
-      ORDER BY RANDOM() LIMIT 1
-    `, [studentId, classId]);
+    const voices = await db.query(`SELECT * FROM voice_library WHERE active = TRUE AND (target_student_id = $1 OR (target_student_id IS NULL AND target_class_id = $2) OR (target_student_id IS NULL AND target_class_id IS NULL)) ORDER BY RANDOM() LIMIT 1`, [studentId, classId]);
     if(!voices.rows.length) return;
     const voice = voices.rows[0];
-
-    const ins = await db.query(
-      `INSERT INTO voice_deliveries (voice_id, student_id, time_slot_id, date, scheduled_at)
-       VALUES ($1,$2,$3,$4,NOW()) ON CONFLICT DO NOTHING RETURNING *`,
-      [voice.id, studentId, slot.id, today]
-    );
-    if(ins.rows.length){
-      io.to("students").emit("voice:new", { delivery_id: ins.rows[0].id, voice_id: voice.id });
-    }
+    const ins = await db.query(`INSERT INTO voice_deliveries (voice_id, student_id, time_slot_id, date, scheduled_at) VALUES ($1,$2,$3,$4,NOW()) ON CONFLICT DO NOTHING RETURNING *`, [voice.id, studentId, slot.id, today]);
+    if(ins.rows.length){ io.to("students").emit("voice:new", { delivery_id: ins.rows[0].id, voice_id: voice.id }); }
   } catch(e){ console.error("maybeScheduleVoice error", e); }
 }
 
 /* ===== APIهای کتابخانه ویس ===== */
 app.get("/api/voice-library", authMiddleware, requireManager, async (req, res) => {
-  const r = await db.query(`
-    SELECT vl.*, c.name AS class_name, s.name AS student_name
-    FROM voice_library vl
-    LEFT JOIN classes c ON vl.target_class_id = c.id
-    LEFT JOIN students s ON vl.target_student_id = s.id
-    ORDER BY vl.id DESC
-  `);
+  const r = await db.query(`SELECT vl.*, c.name AS class_name, s.name AS student_name FROM voice_library vl LEFT JOIN classes c ON vl.target_class_id = c.id LEFT JOIN students s ON vl.target_student_id = s.id ORDER BY vl.id DESC`);
   res.json(r.rows);
 });
 app.post("/api/voice-library", authMiddleware, requireManager, async (req, res) => {
-  try {
-    const { title, question, target_class_id, target_student_id, audio_base64, audio_mime } = req.body;
-    if(!title || !audio_base64) return res.status(400).json({ error: "عنوان و ویس لازم است." });
-    const r = await db.query(
-      `INSERT INTO voice_library (title, question, target_class_id, target_student_id, audio_base64, audio_mime)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-      [title, question || "داری می‌خونی؟", target_class_id || null, target_student_id || null, audio_base64, audio_mime || "audio/webm"]
-    );
-    res.json(r.rows[0]);
-  } catch(e){ console.error(e); res.status(500).json({ error: "خطای سرور" }); }
+  try { const { title, question, target_class_id, target_student_id, audio_base64, audio_mime } = req.body; if(!title || !audio_base64) return res.status(400).json({ error: "عنوان و ویس لازم است." }); const r = await db.query(`INSERT INTO voice_library (title, question, target_class_id, target_student_id, audio_base64, audio_mime) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [title, question || "داری می‌خونی؟", target_class_id || null, target_student_id || null, audio_base64, audio_mime || "audio/webm"]); res.json(r.rows[0]); }
+  catch(e){ console.error(e); res.status(500).json({ error: "خطای سرور" }); }
 });
 app.put("/api/voice-library/:id", authMiddleware, requireManager, async (req, res) => {
-  try {
-    const { active, title, question } = req.body;
-    const r = await db.query("UPDATE voice_library SET active = COALESCE($1, active), title = COALESCE($2, title), question = COALESCE($3, question) WHERE id = $4 RETURNING *", [active, title, question, req.params.id]);
-    res.json(r.rows[0]);
-  } catch(e){ res.status(500).json({ error: "خطای سرور" }); }
-});
-app.delete("/api/voice-library/:id", authMiddleware, requireManager, async (req, res) => {
-  try { await db.query("DELETE FROM voice_library WHERE id = $1", [req.params.id]); res.json({ ok: true }); }
+  try { const { active, title, question } = req.body; const r = await db.query("UPDATE voice_library SET active = COALESCE($1, active), title = COALESCE($2, title), question = COALESCE($3, question) WHERE id = $4 RETURNING *", [active, title, question, req.params.id]); res.json(r.rows[0]); }
   catch(e){ res.status(500).json({ error: "خطای سرور" }); }
 });
+app.delete("/api/voice-library/:id", authMiddleware, requireManager, async (req, res) => { try { await db.query("DELETE FROM voice_library WHERE id = $1", [req.params.id]); res.json({ ok: true }); } catch(e){ res.status(500).json({ error: "خطای سرور" }); } });
 
 /* ===== APIهای تحویل ویس ===== */
 app.get("/api/voice-deliveries", authMiddleware, async (req, res) => {
   try {
-    if(req.user.role === "manager"){
-      const r = await db.query(`
-        SELECT vd.*, vl.title AS voice_title, vl.question, s.name AS student_name
-        FROM voice_deliveries vd
-        JOIN voice_library vl ON vd.voice_id = vl.id
-        JOIN students s ON vd.student_id = s.id
-        ORDER BY vd.id DESC
-      `);
-      return res.json(r.rows);
-    }
-    const r = await db.query(`
-      SELECT vd.*, vl.title AS voice_title, vl.question, vl.audio_base64, vl.audio_mime
-      FROM voice_deliveries vd
-      JOIN voice_library vl ON vd.voice_id = vl.id
-      WHERE vd.student_id = $1
-      ORDER BY vd.id DESC
-    `, [req.user.id]);
-    res.json(r.rows);
+    if(req.user.role === "manager"){ const r = await db.query(`SELECT vd.*, vl.title AS voice_title, vl.question, s.name AS student_name FROM voice_deliveries vd JOIN voice_library vl ON vd.voice_id = vl.id JOIN students s ON vd.student_id = s.id ORDER BY vd.id DESC`); return res.json(r.rows); }
+    const r = await db.query(`SELECT vd.*, vl.title AS voice_title, vl.question, vl.audio_base64, vl.audio_mime FROM voice_deliveries vd JOIN voice_library vl ON vd.voice_id = vl.id WHERE vd.student_id = $1 ORDER BY vd.id DESC`, [req.user.id]); res.json(r.rows);
   } catch(e){ console.error(e); res.status(500).json({ error: "خطای سرور" }); }
 });
 app.post("/api/voice-deliveries/:id/played", authMiddleware, async (req, res) => {
-  try {
-    if(req.user.role !== "student") return res.status(403).json({ error: "فقط دانش‌آموز." });
-    const r = await db.query("UPDATE voice_deliveries SET played_at = COALESCE(played_at, NOW()) WHERE id = $1 AND student_id = $2 RETURNING *", [req.params.id, req.user.id]);
-    if(!r.rows.length) return res.status(404).json({ error: "پیدا نشد." });
-    io.emit("voice:played", { delivery_id: r.rows[0].id, student_id: req.user.id });
-    res.json(r.rows[0]);
-  } catch(e){ res.status(500).json({ error: "خطای سرور" }); }
+  try { if(req.user.role !== "student") return res.status(403).json({ error: "فقط دانش‌آموز." }); const r = await db.query("UPDATE voice_deliveries SET played_at = COALESCE(played_at, NOW()) WHERE id = $1 AND student_id = $2 RETURNING *", [req.params.id, req.user.id]); if(!r.rows.length) return res.status(404).json({ error: "پیدا نشد." }); io.emit("voice:played", { delivery_id: r.rows[0].id, student_id: req.user.id }); res.json(r.rows[0]); }
+  catch(e){ res.status(500).json({ error: "خطای سرور" }); }
 });
 app.post("/api/voice-deliveries/:id/answer", authMiddleware, async (req, res) => {
-  try {
-    if(req.user.role !== "student") return res.status(403).json({ error: "فقط دانش‌آموز." });
-    const { answer } = req.body;
-    if(!["yes","no"].includes(answer)) return res.status(400).json({ error: "پاسخ نامعتبر است." });
-    const r = await db.query("UPDATE voice_deliveries SET answered_at = NOW(), answer = $1 WHERE id = $2 AND student_id = $3 RETURNING *", [answer, req.params.id, req.user.id]);
-    if(!r.rows.length) return res.status(404).json({ error: "پیدا نشد." });
-    io.emit("voice:answered", { delivery_id: r.rows[0].id, student_id: req.user.id, answer });
-    res.json(r.rows[0]);
-  } catch(e){ res.status(500).json({ error: "خطای سرور" }); }
+  try { if(req.user.role !== "student") return res.status(403).json({ error: "فقط دانش‌آموز." }); const { answer } = req.body; if(!["yes","no"].includes(answer)) return res.status(400).json({ error: "پاسخ نامعتبر است." }); const r = await db.query("UPDATE voice_deliveries SET answered_at = NOW(), answer = $1 WHERE id = $2 AND student_id = $3 RETURNING *", [answer, req.params.id, req.user.id]); if(!r.rows.length) return res.status(404).json({ error: "پیدا نشد." }); io.emit("voice:answered", { delivery_id: r.rows[0].id, student_id: req.user.id, answer }); res.json(r.rows[0]); }
+  catch(e){ res.status(500).json({ error: "خطای سرور" }); }
 });
 
 /* ===== گزارش حضور و غیاب ===== */
@@ -319,76 +251,29 @@ app.put("/api/attendance/:id", authMiddleware, requireManager, async (req, res) 
   try { const { status, note } = req.body; if(!["present","absent","late"].includes(status)) return res.status(400).json({ error: "وضعیت نامعتبر است." }); const r = await db.query("UPDATE attendance SET status = $1, note = $2, manual_override = TRUE WHERE id = $3 RETURNING *", [status, note || null, req.params.id]); res.json(r.rows[0]); }
   catch(e){ res.status(500).json({ error: "خطای سرور" }); }
 });
-
-/* ===== گزارش هفتگی با current_percent از بازه فعال ===== */
 app.get("/api/attendance/report/:classId", authMiddleware, requireManager, async (req, res) => {
   try {
-    const today = getTodayTehran();
-    const weekStart = getWeekStart(today);
-    const nowTime = getNowTimeTehran();
-
-    const weekly = await db.query(`
-      SELECT s.id AS student_id, s.name AS student_name,
-        COUNT(a.id) AS total_sessions,
-        SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) AS present_count,
-        SUM(CASE WHEN a.status = 'late' THEN 1 ELSE 0 END) AS late_count,
-        SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END) AS absent_count,
-        COALESCE(SUM(a.total_seconds), 0) AS total_seconds_sum,
-        COALESCE(SUM(CASE WHEN ts.id IS NOT NULL THEN EXTRACT(EPOCH FROM (ts.end_time::time - ts.start_time::time)) ELSE 0 END), 0) AS total_duration_sum
-      FROM students s
-      LEFT JOIN attendance a ON a.student_id = s.id AND a.date >= $2
-      LEFT JOIN time_slots ts ON a.time_slot_id = ts.id
-      WHERE s.class_id = $1
-      GROUP BY s.id, s.name ORDER BY s.name
-    `, [req.params.classId, weekStart]);
-
-    /* پیدا کردن بازه فعال الان */
-    const activeSlotResult = await db.query(`
-      SELECT * FROM time_slots
-      WHERE class_id = $1 AND active = TRUE
-        AND (repeat_daily = TRUE OR date = $2)
-        AND start_time <= $3 AND end_time >= $3
-      ORDER BY id DESC LIMIT 1
-    `, [req.params.classId, today, nowTime]);
+    const today = getTodayTehran(); const weekStart = getWeekStart(today); const nowTime = getNowTimeTehran();
+    const weekly = await db.query(`SELECT s.id AS student_id, s.name AS student_name, COUNT(a.id) AS total_sessions, SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) AS present_count, SUM(CASE WHEN a.status = 'late' THEN 1 ELSE 0 END) AS late_count, SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END) AS absent_count, COALESCE(SUM(a.total_seconds), 0) AS total_seconds_sum, COALESCE(SUM(CASE WHEN ts.id IS NOT NULL THEN EXTRACT(EPOCH FROM (ts.end_time::time - ts.start_time::time)) ELSE 0 END), 0) AS total_duration_sum FROM students s LEFT JOIN attendance a ON a.student_id = s.id AND a.date >= $2 LEFT JOIN time_slots ts ON a.time_slot_id = ts.id WHERE s.class_id = $1 GROUP BY s.id, s.name ORDER BY s.name`, [req.params.classId, weekStart]);
+    const activeSlotResult = await db.query(`SELECT * FROM time_slots WHERE class_id = $1 AND active = TRUE AND (repeat_daily = TRUE OR date = $2) AND start_time <= $3 AND end_time >= $3 ORDER BY id DESC LIMIT 1`, [req.params.classId, today, nowTime]);
     const activeSlot = activeSlotResult.rows[0] || null;
-
     const out = [];
     for(const r of weekly.rows){
       const pct = r.total_duration_sum > 0 ? Math.min(100, Math.round((parseFloat(r.total_seconds_sum) / parseFloat(r.total_duration_sum)) * 100)) : 0;
-
       let currentPct = 0, currentSlot = "";
-      if(activeSlot){
-        currentSlot = activeSlot.title || "";
-        const dur = durationSeconds(activeSlot.start_time, activeSlot.end_time);
-        const att = await db.query(
-          "SELECT total_seconds FROM attendance WHERE time_slot_id = $1 AND student_id = $2 AND date = $3",
-          [activeSlot.id, r.student_id, today]
-        );
-        if(att.rows.length && dur > 0){
-          currentPct = Math.min(100, Math.round(((att.rows[0].total_seconds || 0) / dur) * 100));
-        }
-      }
-
-      out.push(Object.assign({}, r, {
-        presence_percent: pct,
-        current_percent: currentPct,
-        current_slot: currentSlot
-      }));
+      if(activeSlot){ currentSlot = activeSlot.title || ""; const dur = durationSeconds(activeSlot.start_time, activeSlot.end_time); const att = await db.query("SELECT total_seconds FROM attendance WHERE time_slot_id = $1 AND student_id = $2 AND date = $3", [activeSlot.id, r.student_id, today]); if(att.rows.length && dur > 0){ currentPct = Math.min(100, Math.round(((att.rows[0].total_seconds || 0) / dur) * 100)); } }
+      out.push(Object.assign({}, r, { presence_percent: pct, current_percent: currentPct, current_slot: currentSlot }));
     }
     res.json(out);
   } catch(e){ console.error(e); res.status(500).json({ error: "خطای سرور" }); }
 });
-
 app.get("/api/attendance/report/:classId/export", authMiddleware, requireManager, async (req, res) => {
   try {
     const today = getTodayTehran(); const weekStart = getWeekStart(today);
     const rows = await db.query(`SELECT s.id AS student_id, s.name AS student_name, a.date, a.total_seconds, ts.start_time, ts.end_time FROM students s LEFT JOIN attendance a ON a.student_id = s.id AND a.date >= $2 LEFT JOIN time_slots ts ON a.time_slot_id = ts.id WHERE s.class_id = $1 ORDER BY s.name, a.date`, [req.params.classId, weekStart]);
     const days = ["شنبه","یکشنبه","دوشنبه","سه‌شنبه","چهارشنبه","پنجشنبه","جمعه"];
     const byStudent = {};
-    for(const r of rows.rows){
-      if(!byStudent[r.student_id]) byStudent[r.student_id] = { name: r.student_name, days: {} };
-      if(r.date){ const dayIdx = (new Date(r.date + "T00:00:00").getDay() + 1) % 7; const dayName = days[dayIdx]; const dur = r.start_time && r.end_time ? durationSeconds(r.start_time, r.end_time) : 0; const pct = dur > 0 ? Math.round(((r.total_seconds || 0) / dur) * 100) : 0; byStudent[r.student_id].days[dayName] = pct; }
-    }
+    for(const r of rows.rows){ if(!byStudent[r.student_id]) byStudent[r.student_id] = { name: r.student_name, days: {} }; if(r.date){ const dayIdx = (new Date(r.date + "T00:00:00").getDay() + 1) % 7; const dayName = days[dayIdx]; const dur = r.start_time && r.end_time ? durationSeconds(r.start_time, r.end_time) : 0; const pct = dur > 0 ? Math.round(((r.total_seconds || 0) / dur) * 100) : 0; byStudent[r.student_id].days[dayName] = pct; } }
     let csv = "نام دانش‌آموز," + days.join(",") + ",درصد کل هفته\n";
     for(const id in byStudent){ const st = byStudent[id]; const cells = days.map(d => st.days[d] !== undefined ? st.days[d] + "%" : ""); csv += `"${st.name}",` + cells.join(",") + `,0%\n`; }
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -397,14 +282,69 @@ app.get("/api/attendance/report/:classId/export", authMiddleware, requireManager
   } catch(e){ console.error(e); res.status(500).json({ error: "خطای سرور" }); }
 });
 
+/* ===== APIهای مصرف اینترنت ===== */
+app.post("/api/traffic/report", authMiddleware, async (req, res) => {
+  try {
+    if(req.user.role !== "student") return res.status(403).json({ error: "فقط دانش‌آموز." });
+    const { bytes_sent, bytes_received } = req.body;
+    const studentId = req.user.id;
+    const today = getTodayTehran();
+    await db.query(`
+      INSERT INTO traffic_stats (student_id, date, bytes_sent, bytes_received)
+      VALUES ($1, $2, $3, $4)
+      ON CONFLICT (student_id, date) DO UPDATE
+      SET bytes_sent = traffic_stats.bytes_sent + $3,
+          bytes_received = traffic_stats.bytes_received + $4,
+          updated_at = NOW()
+    `, [studentId, today, bytes_sent || 0, bytes_received || 0]);
+    res.json({ ok: true });
+  } catch(e){ console.error(e); res.status(500).json({ error: "خطای سرور" }); }
+});
+
+app.get("/api/traffic/stats", authMiddleware, requireManager, async (req, res) => {
+  try {
+    const today = getTodayTehran();
+    const r = await db.query(`
+      SELECT s.id AS student_id, s.name AS student_name,
+        COALESCE(t.bytes_sent, 0) AS bytes_sent,
+        COALESCE(t.bytes_received, 0) AS bytes_received
+      FROM students s
+      LEFT JOIN traffic_stats t ON t.student_id = s.id AND t.date = $1
+      ORDER BY s.name
+    `, [today]);
+    const rows = r.rows.map(row => ({
+      student_id: row.student_id,
+      student_name: row.student_name,
+      mb_sent: (parseInt(row.bytes_sent) / (1024 * 1024)).toFixed(2),
+      mb_received: (parseInt(row.bytes_received) / (1024 * 1024)).toFixed(2)
+    }));
+    const totalSent = rows.reduce((s, x) => s + parseFloat(x.mb_sent), 0).toFixed(2);
+    const totalReceived = rows.reduce((s, x) => s + parseFloat(x.mb_received), 0).toFixed(2);
+    res.json({ rows, total_sent: totalSent, total_received: totalReceived });
+  } catch(e){ console.error(e); res.status(500).json({ error: "خطای سرور" }); }
+});
+
+app.get("/api/traffic/me", authMiddleware, async (req, res) => {
+  try {
+    if(req.user.role !== "student") return res.status(403).json({ error: "فقط دانش‌آموز." });
+    const today = getTodayTehran();
+    const r = await db.query("SELECT * FROM traffic_stats WHERE student_id = $1 AND date = $2", [req.user.id, today]);
+    if(!r.rows.length) return res.json({ mb_sent: "0.00", mb_received: "0.00" });
+    res.json({
+      mb_sent: (parseInt(r.rows[0].bytes_sent) / (1024 * 1024)).toFixed(2),
+      mb_received: (parseInt(r.rows[0].bytes_received) / (1024 * 1024)).toFixed(2)
+    });
+  } catch(e){ console.error(e); res.status(500).json({ error: "خطای سرور" }); }
+});
+
 /* ===== پاک‌سازی خودکار ===== */
 async function cleanupOldData(){
   try {
     const today = getTodayTehran(); const weekStart = getWeekStart(today);
     const a = await db.query("DELETE FROM attendance WHERE date < $1", [weekStart]);
-    console.log(`attendance deleted: ${a.rowCount}`);
     const r = await db.query("DELETE FROM requests WHERE created_at < NOW() - INTERVAL '24 hours'");
-    console.log(`requests deleted: ${r.rowCount}`);
+    const t = await db.query("DELETE FROM traffic_stats WHERE date < $1", [today]);
+    console.log(`cleanup: attendance=${a.rowCount}, requests=${r.rowCount}, traffic=${t.rowCount}`);
   } catch(e){ console.error("cleanup error", e); }
 }
 function scheduleCleanup(){
@@ -415,8 +355,19 @@ scheduleCleanup(); cleanupOldData();
 
 /* ===== Signaling ===== */
 io.on("connection", (socket) => {
-  socket.on("join", (role) => { socket.join(role === "manager" ? "managers" : "students"); });
-  socket.on("signal", (payload) => { if(payload.to === "manager"){ io.to("managers").emit("signal", payload); } else { io.to("students").emit("signal", payload); } });
+  socket.on("join", (role) => {
+    socket.join(role === "manager" ? "managers" : "students");
+    if(role === "manager"){
+      io.to("students").emit("manager:ready");
+    }
+  });
+  socket.on("signal", (payload) => {
+    if(payload.to === "manager"){
+      io.to("managers").emit("signal", payload);
+    } else {
+      io.to("students").emit("signal", payload);
+    }
+  });
 });
 
 const PORT = process.env.PORT || 3000;
