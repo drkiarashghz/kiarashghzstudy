@@ -1,4 +1,4 @@
-/* Study Monitor - student.js (پنل دانش‌آموز + WebRTC + Attendance + Voice + Quality + Slots) */
+/* Study Monitor - student.js (پنل دانش‌آموز + WebRTC + Attendance + Voice + Quality + Slots + Reconnect) */
 let activeStudent = null;
 let localVideoStream = null;
 let localAudioStream = null;
@@ -42,6 +42,23 @@ function initStudentSocket() {
       await restartStudentPC();
     }
   });
+}
+
+function startConnectionWatcher() {
+  setInterval(async () => {
+    if (!State.student) return;
+    if (!localVideoStream && !localAudioStream) return;
+    if (!studentPC) {
+      console.log("no PC → restarting");
+      await restartStudentPC();
+      return;
+    }
+    const state = studentPC.iceConnectionState;
+    if (state === "failed" || state === "disconnected" || state === "closed" || state === "new" || state === "checking") {
+      console.log("PC state:", state, "→ restarting");
+      await restartStudentPC();
+    }
+  }, 10000);
 }
 
 async function loadStudentData() {
@@ -222,6 +239,14 @@ function renderStudentVoiceList() {
 function createStudentPC() {
   const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
   pc.onicecandidate = e => { if (e.candidate && studentSocket) studentSocket.emit("signal", { from: State.student.id, to: "manager", kind: "ice", candidate: e.candidate }); };
+  pc.oniceconnectionstatechange = () => {
+    const st = pc.iceConnectionState;
+    console.log("student PC state:", st);
+    if (st === "failed" || st === "disconnected" || st === "closed") {
+      console.log("student PC broken → restarting");
+      setTimeout(() => { if (studentPC === pc) restartStudentPC(); }, 1000);
+    }
+  };
   return pc;
 }
 
@@ -235,6 +260,14 @@ async function restartStudentPC() {
   const offer = await studentPC.createOffer();
   await studentPC.setLocalDescription(offer);
   studentSocket.emit("signal", { from: State.student.id, to: "manager", kind: "offer", sdp: studentPC.localDescription });
+
+  const myPc = studentPC;
+  setTimeout(() => {
+    if (myPc && myPc === studentPC && myPc.iceConnectionState !== "connected" && myPc.iceConnectionState !== "completed") {
+      console.log("PC not connected after 15s → restarting again");
+      restartStudentPC();
+    }
+  }, 15000);
 }
 
 async function loadFaceModels() {
@@ -400,4 +433,5 @@ function initStudentPanel() {
   setInterval(loadStudentData, 15000);
   startHeartbeat();
   startTrafficReport();
+  startConnectionWatcher();
 }
