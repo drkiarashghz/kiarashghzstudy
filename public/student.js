@@ -24,7 +24,11 @@ async function apiS(path, method = "GET", body = null) {
 
 function initStudentSocket() {
   if (studentSocket) return;
-  studentSocket = io();
+  studentSocket = io({
+  auth: {
+    token: State.token
+  }
+});
   studentSocket.on("connect", () => studentSocket.emit("join", "student"));
   studentSocket.on("signal", async (msg) => {
     if (!studentPC) return;
@@ -274,7 +278,7 @@ async function loadFaceModels() {
   if (faceModelsLoaded) return true;
   if (typeof faceapi === "undefined") return false;
   try {
-    const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model";
+    const MODEL_URL = "/vendor/face-api/model";
     await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
     faceModelsLoaded = true;
     return true;

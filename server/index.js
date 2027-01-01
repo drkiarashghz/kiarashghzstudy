@@ -7,11 +7,14 @@ const { Server } = require("socket.io");
 require("dotenv").config();
 
 const db = require("./db");
-const { signToken, authMiddleware, requireManager } = require("./auth");
+const { signToken, verifyToken, authMiddleware, requireManager } = require("./auth");
 
-const ADMIN_USER = process.env.ADMIN_USER || "admin";
-const ADMIN_PASS = process.env.ADMIN_PASS || "123456";
+const ADMIN_USER = process.env.ADMIN_USER;
+const ADMIN_PASS = process.env.ADMIN_PASS;
 
+if (!ADMIN_USER || !ADMIN_PASS) {
+  throw new Error("ADMIN_USER and ADMIN_PASS must be configured");
+}
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
@@ -366,21 +369,63 @@ function scheduleCleanup(){
 scheduleCleanup(); cleanupOldData();
 
 /* ===== Signaling ===== */
-io.on("connection", (socket) => {
-  socket.on("join", (role) => {
-    socket.join(role === "manager" ? "managers" : "students");
-    if(role === "manager"){
-      io.to("students").emit("manager:ready");
+
+io.use((socket, next) => {
+  try {
+    const token = socket.handshake.auth?.token;
+    if (!token) return next(new Error("Unauthorized"));
+
+    const user = verifyToken(token);
+
+    if (!["manager", "student"].includes(user.role)) {
+      return next(new Error("Forbidden"));
     }
-  });
+
+    if (user.role === "student" && !user.id) {
+      return next(new Error("Forbidden"));
+    }
+
+    socket.data.user = user;
+    next();
+  } catch (err) {
+    next(new Error("Invalid token"));
+  }
+});
+
+io.on("connection", (socket) => {
+  const user = socket.data.user;
+
+  if (user.role === "manager") {
+    socket.join("managers");
+    io.to("students").emit("manager:ready");
+  } else {
+    socket.join("students");
+    socket.join(`student:${user.id}`);
+  }
+
   socket.on("signal", (payload) => {
-    if(payload.to === "manager"){
-      io.to("managers").emit("signal", payload);
+    if (!payload || typeof payload !== "object") return;
+
+    if (user.role === "student") {
+      if (payload.to !== "manager") return;
+      if (!["offer", "ice", "bye"].includes(payload.kind)) return;
+
+      io.to("managers").emit("signal", {
+        ...payload,
+        from: user.id
+      });
     } else {
-      io.to("students").emit("signal", payload);
+      if (!["answer", "ice"].includes(payload.kind)) return;
+
+      const studentId = Number(payload.to);
+      if (!Number.isSafeInteger(studentId) || studentId <= 0) return;
+
+      io.to(`student:${studentId}`).emit("signal", {
+        ...payload,
+        from: "manager"
+      });
     }
   });
 });
-
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => { console.log("Study Monitor server running on http://localhost:" + PORT); });

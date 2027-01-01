@@ -30,8 +30,8 @@ async function api(path, method = "GET", body = null) {
 }
 
 function initSocket() {
-  if (State.socket) return;
-  State.socket = io();
+  if (State.role !== "manager" || State.socket) return;
+State.socket = io({ auth: { token: State.token } });
   State.socket.on("connect", () => { if (State.role === "manager") State.socket.emit("join", "manager"); });
   State.socket.on("signal", async (payload) => { if (State.role !== "manager") return; await handleManagerSignal(payload); });
   State.socket.on("request:new", async () => { if (State.role === "manager") await loadRequests(); });
